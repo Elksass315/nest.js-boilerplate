@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['coverage/**', 'dist/**', 'node_modules/**', 'pnpm-lock.yaml'],
+    ignores: ['coverage/**', 'dist/**', 'node_modules/**', 'pnpm-lock.yaml', '.claude/skills/**'],
   },
   eslint.configs.recommended,
   {
