@@ -31,6 +31,30 @@ import { errorContent, SESSIONS_PATH } from './auth.swagger';
 import { SessionResponseDto } from './dto/session-response.dto';
 import { SessionQueryDto } from './dto/session-query.dto';
 
+const sessionPageExample = {
+  items: [
+    {
+      id: 'b8f10c56-5e3c-42ee-8436-7994b9691ced',
+      createdAt: '2026-08-12T10:00:00.000Z',
+      lastUsedAt: '2026-08-12T11:00:00.000Z',
+      expiresAt: '2026-08-26T10:00:00.000Z',
+      revokedAt: null,
+      ipAddress: '192.0.2.10',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      device: { type: 'desktop', os: 'Windows', browser: 'Chrome' },
+      location: { country: 'EG', region: 'Cairo', city: 'Cairo' },
+    },
+  ],
+  meta: {
+    page: 1,
+    limit: 20,
+    totalItems: 1,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  },
+};
+
 @ApiTags('sessions')
 @RequireAuthenticated()
 @Controller({ path: 'sessions', version: API_VERSION })
@@ -43,7 +67,11 @@ export class SessionsController {
     description:
       'Returns a bounded offset page of the authenticated user sessions. Use revoked=true or revoked=false to filter the page.',
   })
-  @ApiOffsetPaginatedResponse(SessionResponseDto, 'The requested session page was returned.')
+  @ApiOffsetPaginatedResponse(
+    SessionResponseDto,
+    'The requested session page was returned.',
+    sessionPageExample,
+  )
   @ApiUnauthorizedResponse({
     description: 'No valid access token was supplied.',
     content: errorContent('UNAUTHORIZED', SESSIONS_PATH),

@@ -25,6 +25,25 @@ const errorContent = (
   path: string,
   details?: Record<string, unknown>,
 ): Record<string, { example: Record<string, unknown> }> => swaggerErrorContent(code, path, details);
+const rolePageExample = {
+  items: [
+    {
+      id: '2f25df1c-5ef9-4a67-b6e3-51e91b47a208',
+      key: 'admin',
+      name: 'Administrator',
+      description: 'Can inspect user accounts without changing security state.',
+      permissions: ['users.read'],
+    },
+  ],
+  meta: {
+    page: 1,
+    limit: 20,
+    totalItems: 1,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  },
+};
 
 @ApiTags('authorization')
 @Controller({ path: 'authorization/roles', version: API_VERSION })
@@ -37,7 +56,11 @@ export class AuthorizationController {
     summary: 'List fixed authorization roles',
     description: 'Returns the immutable system role definitions and their effective permissions.',
   })
-  @ApiOffsetPaginatedResponse(RoleResponseDto, 'Fixed authorization roles were returned.')
+  @ApiOffsetPaginatedResponse(
+    RoleResponseDto,
+    'Fixed authorization roles were returned.',
+    rolePageExample,
+  )
   @ApiUnauthorizedResponse({
     description: 'No authenticated principal was provided.',
     content: errorContent('UNAUTHORIZED', '/api/v1/authorization/roles'),
