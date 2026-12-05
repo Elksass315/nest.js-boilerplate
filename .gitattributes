@@ -8,3 +8,4 @@
 *.jpeg binary
 *.png binary
 *.webp binary
+graphify-out/graph.json merge=graphify
