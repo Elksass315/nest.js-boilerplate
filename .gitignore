@@ -16,5 +16,4 @@ coverage/
 .DS_Store
 Thumbs.db
 .codex-log/
-graphify-out/*
-!graphify-out/GRAPH_REPORT.md
+graphify-out/
