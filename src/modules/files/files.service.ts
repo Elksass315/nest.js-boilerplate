@@ -254,7 +254,7 @@ export class FilesService {
         body: bytes,
         contentLength: prepared.sizeBytes,
         mimeType,
-        checksumSha256: prepared.checksumSha256,
+        checksumSha256: Buffer.from(prepared.checksumSha256, 'hex').toString('base64'),
       });
       return prepared;
     } catch (error) {
