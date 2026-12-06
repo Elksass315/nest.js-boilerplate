@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 
 import type { ConfigService } from '@nestjs/config';
@@ -275,7 +276,10 @@ describe(FilesService.name, () => {
     expect(content.bytes.toString()).toBe('avatar');
     expect(prepared.storageKey).toBe('ready/file-1');
     expect(local.write).toHaveBeenCalledWith(
-      expect.objectContaining({ key: prepared.storageKey, checksumSha256: expect.any(String) }),
+      expect.objectContaining({
+        key: prepared.storageKey,
+        checksumSha256: createHash('sha256').update('sanitized').digest('base64'),
+      }),
     );
     expect(repository.claimPrepared).toHaveBeenCalled();
   });

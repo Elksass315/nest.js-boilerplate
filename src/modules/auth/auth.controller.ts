@@ -36,6 +36,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { EmailDto } from './dto/email.dto';
 import {
   ConfirmEmailVerificationDto,
+  REGISTRATION_TOKEN_EXAMPLE,
   RegistrationIdentifierDto,
   RegistrationResponseDto,
   VerificationResendResponseDto,
@@ -154,7 +155,7 @@ export class AuthController {
       'application/json': {
         example: {
           registrationId: '7b3f8ed4-73ef-4afe-8703-b10dd32f3820',
-          registrationToken: 'cmVnaXN0cmF0aW9uLXRva2VuLWV4YW1wbGUtMTIzNDU',
+          registrationToken: REGISTRATION_TOKEN_EXAMPLE,
           verificationExpiresIn: 600,
           message: 'Registration accepted; enter the code sent to your email',
         },

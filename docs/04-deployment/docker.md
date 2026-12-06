@@ -15,9 +15,14 @@ unchanged.
 `compose.deploy.yaml` adds the immutable runtime image, read-only filesystems, dropped capabilities,
 and one-shot migration and seed jobs. It does not create PostgreSQL, Redis, Mailpit, or LocalStack.
 
-The local and CI service baseline is PostgreSQL `18.6-bookworm` and Redis `8.4.7-alpine`, each
+The local and CI service baseline is PostgreSQL `18.7-bookworm` and Redis `8.4.9-alpine`, each
 pinned to its multi-platform image digest. The Debian-based Redis 8.x images still ship vulnerable
 OpenSSL packages, so the approved image uses Alpine. Compose and CI must retain the same exact references.
+
+The CI scans of these two stock service images read `docker/service-images.trivyignore`. It lists
+only CVEs whose fixed OS packages exist upstream but are not yet in any official image, and every
+entry carries an `exp:` date. When an entry expires the scan fails again: bump the pinned image and
+delete the entry. The runtime image built from `docker/Dockerfile` is scanned without this file.
 
 ```bash
 pnpm docker:config
@@ -61,6 +66,9 @@ the deployment network.
 Production dependency installation ignores arbitrary lifecycle scripts and explicitly rebuilds only
 the approved native `argon2` and `sharp` packages. CI must build and scan the runtime image so the
 Sharp/libvips binary matches the pinned Node 24 Debian runtime.
+The runtime stage applies available Debian security updates (`apt-get upgrade`, apt lists removed) on
+top of the digest-pinned Node base so fixable HIGH/CRITICAL OS-package findings do not block the
+Trivy gate between base-image digest bumps.
 
 Redis uses append-only persistence and `noeviction`. BullMQ must never run against an eviction
 policy because evicted queue keys can corrupt job state. Capacity alerts and scaling must address

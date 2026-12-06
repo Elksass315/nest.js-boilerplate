@@ -9,12 +9,14 @@ import type { AuthenticatedPrincipal } from '../src/modules/authorization';
 import { InvitationsService } from '../src/modules/invitations';
 import { UsersService } from '../src/modules/users';
 import { MailWorkerModule } from '../src/apps/mail-worker/mail-worker.module';
+import { OutboxWorkerModule } from '../src/apps/outbox-worker/outbox-worker.module';
 
 jest.setTimeout(30_000);
 
 describe('platform foundation (e2e)', () => {
   let app: INestApplication;
   let mailWorker: INestApplicationContext;
+  let outboxWorker: INestApplicationContext;
   const originalSwaggerAccess = process.env['SWAGGER_DOCS_ACCESS'];
   const originalAuthSecret = process.env['AUTH_ACCESS_TOKEN_SECRET'];
   const originalMailEnabled = process.env['MAIL_ENABLED'];
@@ -28,10 +30,14 @@ describe('platform foundation (e2e)', () => {
     app = await createApplication();
     await app.init();
     mailWorker = await NestFactory.createApplicationContext(MailWorkerModule, { logger: false });
+    outboxWorker = await NestFactory.createApplicationContext(OutboxWorkerModule, {
+      logger: false,
+    });
     await fetch('http://127.0.0.1:8025/api/v1/messages', { method: 'DELETE' });
   });
 
   afterAll(async () => {
+    await outboxWorker.close();
     await mailWorker.close();
     await app.close();
     if (originalSwaggerAccess === undefined) {
@@ -306,10 +312,13 @@ describe('platform foundation (e2e)', () => {
         ),
       }),
     );
-    await request(app.getHttpServer())
+    // The S3 write driver publishes through a signed redirect instead of streaming.
+    const published = await request(app.getHttpServer())
       .get(new URL(String(attached.body.data.avatar.url)).pathname)
-      .expect('content-type', /image\/png/)
-      .expect(200);
+      .expect(302);
+    const object = await fetch(String(published.headers['location']));
+    expect(object.status).toBe(200);
+    expect(object.headers.get('content-type')).toMatch(/image\/png/);
 
     await request(app.getHttpServer())
       .delete('/api/v1/users/me/avatar')
