@@ -36,7 +36,7 @@ const superAdminPermissionIds = permissions.map(([id]) => id);
 const adminPermissionIds = [permissions[0][0]];
 
 export const rbacSeed: SeedDefinition = {
-  id: '002-rbac',
+  id: '1786489546000-rbac',
   description: 'Install immutable system roles and permissions',
   checksumSource: { roles, permissions, superAdminPermissionIds, adminPermissionIds },
   run: async (queryRunner) => {

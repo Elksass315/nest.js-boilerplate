@@ -206,9 +206,12 @@ function renderConfiguration(selected) {
 function renderSeedRegistry(selected, manifest) {
   const optional = contributions(selected, manifest, 'seedDefinitions');
   const seeds = [
-    { name: 'rbacSeed', path: './002-rbac.seed' },
-    { name: 'securityAuditRbacSeed', path: './004-security-audit-rbac.seed' },
-    { name: 'userPermissionOverridesRbacSeed', path: './006-user-permission-overrides-rbac.seed' },
+    { name: 'rbacSeed', path: './1786489546000-rbac.seed' },
+    { name: 'securityAuditRbacSeed', path: './1787081583000-security-audit-rbac.seed' },
+    {
+      name: 'userPermissionOverridesRbacSeed',
+      path: './1787786213000-user-permission-overrides-rbac.seed',
+    },
     ...optional,
   ];
   return `import type { SeedDefinition } from './seed.types';\n${seeds.map((seed) => `import { ${seed.name} } from '${seed.path}';`).join('\n')}\n\nexport const SEED_REGISTRY: readonly SeedDefinition[] = [\n${seeds.map((seed) => `  ${seed.name},`).join('\n')}\n];\n`;

@@ -2,7 +2,7 @@
 
 Identity migration `1786579200000-CreateIdentityCore` creates users, role assignments, security
 audits, roles, permissions, and role-permission mappings with explicit checks, indexes, and foreign
-keys. Seed `002-rbac` installs deterministic fixed RBAC definitions. The seed contains no user or
+keys. Seed `1786489546000-rbac` installs deterministic fixed RBAC definitions. The seed contains no user or
 bootstrap-super-admin credentials. After migrations and seeds, create the first administrator with
 the interactive one-shot `pnpm auth:bootstrap-admin` command. It requires a TTY for password input,
 refuses to modify an existing user, refuses to run when an active super-admin already exists, and
@@ -31,7 +31,7 @@ device metadata, and approximate location JSON fields to `auth_sessions`. Existi
 valid with null metadata; reversal drops only these four columns.
 
 User-permission migration `1787529600000-CreateUserPermissionOverrides` adds unique per-user grant
-or revoke rows referencing the permission catalog. Seed `006-user-permission-overrides-rbac` grants
+or revoke rows referencing the permission catalog. Seed `1787786213000-user-permission-overrides-rbac` grants
 `users.permissions.manage` only to `super_admin`. Runtime mutation additionally requires the actor's
 real super-admin role and rejects protected grants, so an override cannot delegate authorization
 administration.
@@ -52,7 +52,7 @@ stored bytes.
 Security-center migration `1787184000000-IndexSecurityAuditPagination` replaces the initial
 security-audit subject/time index with `(user_id, created_at, id)`, matching newest-first offset
 pagination with a unique tie-breaker. Its reversal restores the original index. Immutable seed
-`004-security-audit-rbac` grants cross-user audit lookup only to the fixed `super_admin` role.
+`1787081583000-security-audit-rbac` grants cross-user audit lookup only to the fixed `super_admin` role.
 
 Transactional outbox migration `1787600000000-CreateTransactionalOutbox` creates durable,
 versioned `mail.send`, `file.delete`, and `file.migration-source-delete` messages with correlation

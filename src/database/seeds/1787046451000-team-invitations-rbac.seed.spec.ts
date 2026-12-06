@@ -1,6 +1,6 @@
 import type { QueryRunner } from 'typeorm';
 
-import { teamInvitationsRbacSeed } from './003-team-invitations-rbac.seed';
+import { teamInvitationsRbacSeed } from './1787046451000-team-invitations-rbac.seed';
 
 describe('team invitation RBAC seed', () => {
   it('adds four permissions to both administrative roles', async () => {

@@ -1,6 +1,6 @@
 import type { QueryRunner } from 'typeorm';
 
-import { securityAuditRbacSeed } from './004-security-audit-rbac.seed';
+import { securityAuditRbacSeed } from './1787081583000-security-audit-rbac.seed';
 
 describe('security-audit RBAC seed', () => {
   it('assigns cross-user audit lookup only to the super-administrator role', async () => {

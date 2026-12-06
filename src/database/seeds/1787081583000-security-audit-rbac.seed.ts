@@ -9,7 +9,7 @@ const superAdminRoleId = '10000000-0000-4000-8000-000000000001';
 const assignmentId = '30000000-0000-4000-8000-000000000015';
 
 export const securityAuditRbacSeed: SeedDefinition = {
-  id: '004-security-audit-rbac',
+  id: '1787081583000-security-audit-rbac',
   description: 'Install cross-user security-audit permission for super administrators',
   checksumSource: { permission, superAdminRoleId, assignmentId },
   run: async (queryRunner) => {

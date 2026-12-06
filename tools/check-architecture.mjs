@@ -84,6 +84,19 @@ for (const filePath of walk(MODULES_ROOT).filter((file) => file.endsWith('.ts'))
   }
 }
 
+const SEEDS_ROOT = path.join(SOURCE_ROOT, 'database', 'seeds');
+for (const filePath of walk(SEEDS_ROOT)) {
+  const fileName = path.basename(filePath);
+  if (
+    /\.seed(?:\.spec)?\.ts$/.test(fileName) &&
+    !/^\d{13}-[a-z0-9-]+\.seed(?:\.spec)?\.ts$/.test(fileName)
+  ) {
+    violations.push(
+      `${path.relative(process.cwd(), filePath)} must be named <epoch-millis>-<kebab-description>.seed.ts`,
+    );
+  }
+}
+
 if (violations.length > 0) {
   process.stderr.write(`Architecture boundary violations:\n${violations.join('\n')}\n`);
   process.exitCode = 1;

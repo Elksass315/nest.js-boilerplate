@@ -29,7 +29,7 @@ const roleIds = {
 } as const;
 
 export const teamInvitationsRbacSeed: SeedDefinition = {
-  id: '003-team-invitations-rbac',
+  id: '1787046451000-team-invitations-rbac',
   description: 'Install team invitation permissions for administrators',
   checksumSource: { permissions, roleIds },
   run: async (queryRunner) => {

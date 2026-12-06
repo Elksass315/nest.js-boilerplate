@@ -35,7 +35,7 @@ request ID, correlation ID, old state, and new state in the same database transa
 deletes flags, preventing an operator action from silently changing unknown-key behavior.
 
 Migration `1787270400000-CreateFeatureFlags` owns both tables and their constraints. Seed
-`005-feature-flags-rbac` adds read and manage permissions but creates no flags, keeping the template
+`1787587385000-feature-flags-rbac` adds read and manage permissions but creates no flags, keeping the template
 free of project-specific behavior.
 
 ## Verification and rollback
