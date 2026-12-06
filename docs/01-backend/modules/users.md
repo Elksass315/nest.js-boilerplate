@@ -28,9 +28,17 @@ command for invitations. That feature cannot access user entities or repositorie
 the sole owner of account lookup and audit persistence.
 The public service also provides a transaction-aware invited-user command that creates an active
 verified account, one fixed role assignment, and its acceptance audit atomically.
-Pending registration creation/revision is serialized by normalized-email advisory lock. A repeated
-pending registration updates only its full name, canonical email, and password hash and records
-`auth.registration.updated`; active and suspended duplicates remain conflicts.
+Pending registration lookup/creation (`findOrCreatePendingUser`) is serialized by normalized-email
+advisory lock. The first registration creates the pending account; a repeated pending registration
+never changes the stored name, email, or password hash and only records
+`auth.registration.updated` for the new attempt. Active and suspended duplicates remain conflicts.
+Auth keeps each attempt's submitted credentials and calls `completePendingRegistration` only after
+that attempt's emailed code is confirmed. It locks the user row and, only while the account is
+still `pending_verification`, applies the attempt's name and password hash, sets the verification
+time, activates the account, increments `authVersion`, and records `auth.email.verified`. It
+returns `false` without writing for a missing or non-pending account and keeps
+`ACCOUNT_SUSPENDED` for a suspended one, so a confirmed attempt can never rewrite an active
+account's credentials.
 
 ## API contracts
 

@@ -22,6 +22,7 @@ describe(AuthController.name, () => {
     changePassword: jest.fn(),
     logout: jest.fn(),
   };
+  const registrationToken = 'g'.repeat(43);
   const principal: AuthenticatedPrincipal = {
     userId: '7b3f8ed4-73ef-4afe-8703-b10dd32f3820',
     sessionId: 'b8f10c56-5e3c-42ee-8436-7994b9691ced',
@@ -44,6 +45,7 @@ describe(AuthController.name, () => {
   it('delegates public authentication workflows without exposing delivery tokens', async () => {
     service.register.mockResolvedValue({
       registrationId: principal.userId,
+      registrationToken,
       verificationExpiresIn: 600,
       message: 'Registration accepted; enter the code sent to your email',
     });
@@ -64,11 +66,12 @@ describe(AuthController.name, () => {
       }),
     ).resolves.toEqual({
       registrationId: principal.userId,
+      registrationToken,
       verificationExpiresIn: 600,
       message: 'Registration accepted; enter the code sent to your email',
     });
     await expect(
-      controller.resendVerification({ registrationId: principal.userId }),
+      controller.resendVerification({ registrationId: principal.userId, registrationToken }),
     ).resolves.toEqual({
       verificationExpiresIn: 600,
       message: 'If the registration is eligible, a verification code will be sent',
@@ -76,7 +79,13 @@ describe(AuthController.name, () => {
     await expect(controller.forgotPassword({ email: 'a@example.com' })).resolves.toEqual({
       message: 'If the account is eligible, password reset instructions will be sent',
     });
-    await controller.verifyEmail({ registrationId: principal.userId, code: '482913' });
+    await controller.verifyEmail({
+      registrationId: principal.userId,
+      registrationToken,
+      code: '482913',
+    });
+    expect(service.resendVerification).toHaveBeenCalledWith(principal.userId, registrationToken);
+    expect(service.verifyEmail).toHaveBeenCalledWith(principal.userId, registrationToken, '482913');
     await controller.login({ email: 'a@example.com', password: 'password' });
     await controller.refresh({ refreshToken: 'r'.repeat(43) });
     await controller.resetPassword({ token: 't'.repeat(43), newPassword: 'new-password' });

@@ -64,6 +64,13 @@ migration intentionally deletes legacy verification-link rows while retaining pe
 users recover by resubmitting registration. The schema rollback restores the legacy action-token
 purpose constraint but cannot reconstruct deleted raw verification credentials.
 
+Migration `1787900000000-BindEmailVerificationToRegistration` binds every verification code to one
+registration attempt through nullable `registration_token_hash`, `full_name`, and `password_hash`
+columns (all set or all null by check constraint) and a `(registration_token_hash, created_at)`
+row-locked lookup index. It is an additive expand step; token-less legacy rows are never
+confirmable, so pending users from before the deploy register again. Reversal drops only the added
+index, constraint, and columns.
+
 Migration `1787443200000-AddSessionMetadata` adds nullable IP, user-agent, device metadata, and
 approximate location fields to `auth_sessions`; existing sessions remain valid with null metadata.
 

@@ -341,6 +341,7 @@ describe('platform foundation (e2e)', () => {
       .post('/api/v1/auth/verification/confirm')
       .send({
         registrationId: registration.body.data.registrationId,
+        registrationToken: registration.body.data.registrationToken,
         code: extractEmailCode(verificationMail.HTML),
       })
       .expect(200);
@@ -513,6 +514,7 @@ describe('platform foundation (e2e)', () => {
       .post('/api/v1/auth/verification/confirm')
       .send({
         registrationId: registration.body.data.registrationId,
+        registrationToken: registration.body.data.registrationToken,
         code: extractEmailCode(verificationMail.HTML),
       })
       .expect(200);

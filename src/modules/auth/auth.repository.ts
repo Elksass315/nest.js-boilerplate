@@ -254,11 +254,58 @@ export class AuthRepository {
     await manager.getRepository(AuthActionTokenEntity).save(token);
   }
 
+  /** Issues a code for one registration attempt, superseding only that attempt's live codes. */
   public async issueEmailVerificationCode(
     manager: EntityManager,
+    input: {
+      userId: string;
+      registrationTokenHash: string;
+      fullName: string;
+      passwordHash: string;
+      codeHash: string;
+      expiresAt: Date;
+    },
+  ): Promise<void> {
+    await manager
+      .getRepository(AuthEmailVerificationCodeEntity)
+      .createQueryBuilder()
+      .update()
+      .set({ consumedAt: new Date() })
+      .where('registration_token_hash = :tokenHash AND consumed_at IS NULL', {
+        tokenHash: input.registrationTokenHash,
+      })
+      .execute();
+    const repository = manager.getRepository(AuthEmailVerificationCodeEntity);
+    await repository.save(repository.create({ ...input, attempts: 0, consumedAt: null }));
+  }
+
+  public findEmailVerificationCodeForUpdate(
+    manager: EntityManager,
+    registrationTokenHash: string,
+  ): Promise<AuthEmailVerificationCodeEntity | null> {
+    return manager.getRepository(AuthEmailVerificationCodeEntity).findOne({
+      where: { registrationTokenHash, consumedAt: IsNull() },
+      order: { createdAt: 'DESC' },
+      lock: { mode: 'pessimistic_write' },
+    });
+  }
+
+  /** Latest code row of an attempt in any state; resend copies its credentials. */
+  public findLatestEmailVerificationCodeForUpdate(
+    manager: EntityManager,
+    registrationTokenHash: string,
+  ): Promise<AuthEmailVerificationCodeEntity | null> {
+    return manager.getRepository(AuthEmailVerificationCodeEntity).findOne({
+      where: { registrationTokenHash },
+      order: { createdAt: 'DESC' },
+      lock: { mode: 'pessimistic_write' },
+    });
+  }
+
+  /** Invalidates every live code of every registration attempt for the account. */
+  public async consumeEmailVerificationCodesForUser(
+    manager: EntityManager,
     userId: string,
-    codeHash: string,
-    expiresAt: Date,
   ): Promise<void> {
     await manager
       .getRepository(AuthEmailVerificationCodeEntity)
@@ -267,21 +314,6 @@ export class AuthRepository {
       .set({ consumedAt: new Date() })
       .where('user_id = :userId AND consumed_at IS NULL', { userId })
       .execute();
-    const repository = manager.getRepository(AuthEmailVerificationCodeEntity);
-    await repository.save(
-      repository.create({ userId, codeHash, attempts: 0, expiresAt, consumedAt: null }),
-    );
-  }
-
-  public findEmailVerificationCodeForUpdate(
-    manager: EntityManager,
-    userId: string,
-  ): Promise<AuthEmailVerificationCodeEntity | null> {
-    return manager.getRepository(AuthEmailVerificationCodeEntity).findOne({
-      where: { userId, consumedAt: IsNull() },
-      order: { createdAt: 'DESC' },
-      lock: { mode: 'pessimistic_write' },
-    });
   }
 
   public async saveEmailVerificationCode(

@@ -26,6 +26,15 @@ Argon2id-hashed six-digit code state with attempts, expiry, consumption, ownersh
 lookup index. Existing pending accounts remain and can resubmit registration to receive a new code.
 Reversal restores the legacy purpose constraint but cannot restore invalidated raw link tokens.
 
+Registration-binding migration `1787900000000-BindEmailVerificationToRegistration` adds nullable
+`registration_token_hash`, `full_name`, and `password_hash` columns to
+`auth_email_verification_codes`, an all-or-none check constraint over them, and a
+`(registration_token_hash, created_at)` lookup index. Each verification code then belongs to one
+registration attempt whose credentials are applied only when that attempt confirms. It is an expand
+migration: the previous image keeps writing token-less rows, which the new image never confirms, so
+in-flight pending registrations from before the deploy must register again. Reversal drops the
+index, constraint, and three columns.
+
 Session metadata migration `1787443200000-AddSessionMetadata` adds nullable IP address, user-agent,
 device metadata, and approximate location JSON fields to `auth_sessions`. Existing sessions remain
 valid with null metadata; reversal drops only these four columns.
