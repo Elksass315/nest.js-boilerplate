@@ -15,7 +15,7 @@ unchanged.
 `compose.deploy.yaml` adds the immutable runtime image, read-only filesystems, dropped capabilities,
 and one-shot migration and seed jobs. It does not create PostgreSQL, Redis, Mailpit, or LocalStack.
 
-The local and CI service baseline is PostgreSQL `18.6-bookworm` and Redis `8.4.7-alpine`, each
+The local and CI service baseline is PostgreSQL `18.7-bookworm` and Redis `8.4.9-alpine`, each
 pinned to its multi-platform image digest. The Debian-based Redis 8.x images still ship vulnerable
 OpenSSL packages, so the approved image uses Alpine. Compose and CI must retain the same exact references.
 
