@@ -24,10 +24,41 @@ repository remain private.
 
 Definitions are seeded and immutable through the API. `RequireAuthenticated` checks for a principal;
 `RequirePermissions` additionally requires every declared permission. Missing principals produce
-`401 UNAUTHORIZED`; inadequate permissions produce `403 FORBIDDEN`. Both decorators install
-`PermissionsGuard` and attach the named Swagger bearer security requirement, so a controller cannot
-forget the runtime guard while still appearing protected in Swagger. Anonymous routes use the
+`401 UNAUTHORIZED`; inadequate permissions produce `403 FORBIDDEN`. Both decorators only record
+policy metadata and attach the named Swagger bearer security requirement; enforcement comes from the
+global guard below, so no route depends on a per-route `UseGuards`. Anonymous routes use the
 explicit `Public` marker.
+
+## Default-deny route policy
+
+`PermissionsGuard` is a global guard. `AuthModule` registers it as an `APP_GUARD` directly after the
+access-token guard, because Nest runs global guards in registration order and the principal must be
+hydrated first. Both modules are mandatory capabilities, so every generated profile gets the same
+policy whichever optional modules it keeps. For every routed request the guard reads the handler,
+then the class:
+
+| Declared policy (handler or class) | Anonymous          | Authenticated, missing permission | Authorized      |
+| ---------------------------------- | ------------------ | --------------------------------- | --------------- |
+| `RequirePermissions(...)`          | 401 `UNAUTHORIZED` | 403 `FORBIDDEN`                   | allowed         |
+| `RequireAuthenticated()`           | 401 `UNAUTHORIZED` | allowed                           | allowed         |
+| `Public()` only                    | allowed            | allowed                           | allowed         |
+| none                               | 403 `FORBIDDEN`    | 403 `FORBIDDEN`                   | 403 `FORBIDDEN` |
+
+A handler-level `RequirePermissions` overrides a class-level one. Authenticated or permission
+metadata at either level wins over `Public`, so `Public` can never weaken a protected route;
+combining them is still rejected by the route-policy test as ambiguous. A route without any policy
+is a programming error and is denied for every caller, including super administrators. A present
+but malformed or invalid bearer header is still rejected with `401 UNAUTHORIZED` by the access-token
+guard before this guard runs, even on `Public` routes. Swagger UI and its JSON/YAML documents are
+mounted as Express middleware outside the Nest router and are governed by `SWAGGER_ACCESS`, not by
+this guard.
+
+Three layers keep policies explicit: the static API contract checker
+(`tools/check-api-contracts.mjs`) rejects undecorated route methods; the unit test
+`src/apps/api/route-access-policy.spec.ts` walks the real API module graph without PostgreSQL or
+Redis and asserts that every registered route declares a policy, that anonymous access is limited to
+a reviewed allowlist, and that the global guards are registered in the right order; and the runtime
+guard denies anything that still slips through.
 
 ## API contracts
 
@@ -70,7 +101,9 @@ grants cannot delegate `users.permissions.manage` or `users.roles.manage`.
 ## Test strategy and change impact
 
 Unit tests cover pagination, batched effective permissions, missing roles, incomplete role sets,
-successful authorization, absent authentication, and inadequate permissions. Service and E2E tests
+successful authorization, absent authentication, inadequate permissions, public routes, default
+denial of undeclared routes, and `Public` never weakening a protected policy. The API route-policy
+test enumerates every controller route of the real application module graph. Service and E2E tests
 prove that a delegated management permission cannot mutate overrides. Migration/seed validation
 confirms constraints and immutable reference data in PostgreSQL.
 

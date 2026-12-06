@@ -21,7 +21,7 @@ entities or repositories.
 
 The full template preserves the existing upload routes while the controller is owned by this
 capability. Capability discovery is explicitly public; every stateful route declares
-`RequireAuthenticated`, which installs the authorization guard:
+`RequireAuthenticated`, which the global default-deny authorization guard enforces:
 
 | Method  | Route                                | Policy                      | Success | Reachable errors                       |
 | ------- | ------------------------------------ | --------------------------- | ------- | -------------------------------------- |

@@ -21,8 +21,9 @@ document. The generated file is a build artifact and is not committed.
   `requestId`, and relevant safe details produced by the implementation.
 - Keep decorators aligned with DTO validation, service behavior, tests, and module documentation.
 - Every route explicitly declares `Public`, `RequireAuthenticated`, or `RequirePermissions`.
-  Protected decorators install the runtime permission guard and provide Swagger bearer metadata;
-  the API contract checker rejects routes whose access policy is implicit.
+  The global default-deny permission guard enforces them at runtime (an undeclared route is
+  `403 FORBIDDEN`), protected decorators provide Swagger bearer metadata, and the API contract
+  checker plus the route-policy unit test reject routes whose access policy is implicit.
 
 ## Request examples
 
