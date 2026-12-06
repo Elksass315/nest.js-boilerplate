@@ -511,6 +511,44 @@ describe(UsersService.name, () => {
     expect(authenticated.lockedUntil).toBeNull();
   });
 
+  it('does not extend an active lock and audits the attempt as suppressed', async () => {
+    const lockedUntil = new Date(Date.now() + 60_000);
+    const mutable = Object.assign(new UserEntity(), user, { failedLoginCount: 5, lockedUntil });
+    repository.findByIdForUpdate.mockResolvedValue(mutable);
+    repository.saveWithAudit.mockImplementation((_manager: unknown, value: UserEntity) =>
+      Promise.resolve(value),
+    );
+
+    await service.recordFailedLogin(user.id, 5, 900);
+
+    expect(mutable.failedLoginCount).toBe(5);
+    expect(mutable.lockedUntil).toBe(lockedUntil);
+    expect(repository.saveWithAudit).toHaveBeenCalledWith(
+      expect.anything(),
+      mutable,
+      expect.objectContaining({
+        eventType: 'auth.login.failed',
+        metadata: { failedLoginCount: 5, locked: true, failureSuppressed: true },
+      }),
+    );
+  });
+
+  it('starts a fresh failure window after an expired lock', async () => {
+    const mutable = Object.assign(new UserEntity(), user, {
+      failedLoginCount: 5,
+      lockedUntil: new Date(Date.now() - 1_000),
+    });
+    repository.findByIdForUpdate.mockResolvedValue(mutable);
+    repository.saveWithAudit.mockImplementation((_manager: unknown, value: UserEntity) =>
+      Promise.resolve(value),
+    );
+
+    await service.recordFailedLogin(user.id, 5, 900);
+
+    expect(mutable.failedLoginCount).toBe(1);
+    expect(mutable.lockedUntil).toBeNull();
+  });
+
   it('changes a password, increments authVersion, and audits the event', async () => {
     const mutable = Object.assign(new UserEntity(), user);
     repository.findByIdForUpdate.mockResolvedValue(mutable);

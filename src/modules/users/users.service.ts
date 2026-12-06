@@ -387,17 +387,25 @@ export class UsersService {
     await this.dataSource.transaction(async (manager) => {
       const user = await this.repository.findByIdForUpdate(manager, userId);
       if (!user) return;
-      user.failedLoginCount += 1;
-      if (user.failedLoginCount >= maximum) {
-        user.lockedUntil = new Date(Date.now() + lockSeconds * 1000);
+      const now = new Date();
+      const lockActive = user.lockedUntil !== null && user.lockedUntil > now;
+      if (!lockActive) {
+        if (user.lockedUntil !== null) {
+          user.failedLoginCount = 0;
+          user.lockedUntil = null;
+        }
+        user.failedLoginCount += 1;
+        if (user.failedLoginCount >= maximum) {
+          user.lockedUntil = new Date(now.getTime() + lockSeconds * 1000);
+        }
       }
       await this.repository.saveWithAudit(
         manager,
         user,
         this.auditContext(userId, userId, 'auth.login.failed', {
           failedLoginCount: user.failedLoginCount,
-          locked: false,
-          failureSuppressed: user.lockedUntil !== null,
+          locked: user.lockedUntil !== null,
+          failureSuppressed: lockActive,
         }),
       );
     });
