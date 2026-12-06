@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsString, IsUUID, Length, Matches } from 'class-validator';
 
-const REGISTRATION_TOKEN_EXAMPLE = 'cmVnaXN0cmF0aW9uLXRva2VuLWV4YW1wbGUtMTIzNDU';
+export const REGISTRATION_TOKEN_EXAMPLE = 'example-registration-token-example-registration';
 const REGISTRATION_TOKEN_DESCRIPTION =
   'Opaque secret returned only to the caller that started this registration attempt. ' +
   'It binds confirmation and resend to the credentials submitted with that attempt; ' +
