@@ -11,6 +11,8 @@ import {
   type Repository,
 } from 'typeorm';
 
+import { PrincipalCacheService } from '@/modules/authorization';
+
 import type { AuthTokenPurpose, SessionRevokeReason, TwoStepPurpose } from './auth.constants';
 import { AuthRecoveryCodeEntity } from './entities/auth-recovery-code.entity';
 import { AuthActionTokenEntity } from './entities/auth-action-token.entity';
@@ -25,6 +27,7 @@ export class AuthRepository {
   public constructor(
     @InjectRepository(AuthSessionEntity)
     private readonly sessions: Repository<AuthSessionEntity>,
+    private readonly principals: PrincipalCacheService,
     @Optional() @InjectDataSource() private readonly dataSource?: DataSource,
   ) {}
 
@@ -160,6 +163,7 @@ export class AuthRepository {
     await manager
       .getRepository(AuthRefreshTokenEntity)
       .update({ sessionId: session.id, status: 'active' }, { status: 'revoked' });
+    await this.principals.invalidateSession(session.id);
   }
 
   public async revokeAllForUser(

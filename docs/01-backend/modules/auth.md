@@ -121,6 +121,13 @@ Passwords are capped at 128 characters before Argon2id processing and use OWASP-
 parameters (`m=19456`, `t=2`, `p=1`). Access tokens use HS256 with a mandatory 32-character minimum
 secret, fixed issuer/audience, 15-minute default expiry, session ID, and auth version. They contain
 no JTI, roles, or permissions; the access guard resolves current authorization on every request.
+The resolved principal is cached in Redis per session for `AUTH_PRINCIPAL_CACHE_TTL_SECONDS`
+(default 60, `0` disables it), so a warm request costs one Redis `MGET` instead of the session, user,
+role, permission, and override queries. Revoking a session writes a per-session invalidation marker;
+status, role, permission-override, password, and two-step changes write a per-user marker. The guard
+reads both markers with the entry and ignores any entry written before, or within five seconds
+after, a marker, so revocation does not wait for the cache to expire. A Redis failure, a missing
+Redis client, or a malformed entry falls back to the database path.
 Refresh and action tokens use 32 cryptographically random bytes and are never stored raw.
 
 Email verification and two-step codes contain six cryptographically generated digits. Recovery codes contain 64 random bits,
