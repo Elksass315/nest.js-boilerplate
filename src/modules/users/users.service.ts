@@ -8,7 +8,11 @@ import { buildOffsetPage, type OffsetPage } from '@/common/pagination';
 import type { AdminTwoStepMode, AppConfiguration } from '@/config/configuration.types';
 import { AppException } from '@/core/errors/app.exception';
 import { RequestContextService } from '@/core/request-context/request-context.service';
-import { AuthorizationService, type RoleDefinition } from '@/modules/authorization';
+import {
+  AuthorizationService,
+  PrincipalCacheService,
+  type RoleDefinition,
+} from '@/modules/authorization';
 import { MailService } from '@/modules/mail';
 import { isPlainRecord } from '@/shared/helpers/is-plain-record';
 
@@ -62,6 +66,7 @@ export class UsersService {
   public constructor(
     private readonly repository: UsersRepository,
     private readonly authorization: AuthorizationService,
+    private readonly principals: PrincipalCacheService,
     private readonly mail: MailService,
     private readonly requestContext: RequestContextService,
     @InjectDataSource() private readonly dataSource: DataSource,
@@ -153,6 +158,7 @@ export class UsersService {
         metadata: { grants, revokes },
       });
     });
+    await this.principals.invalidateUser(userId);
     return this.getPermissionOverrides(userId);
   }
 
@@ -219,6 +225,7 @@ export class UsersService {
       return updated;
     });
     if (!user) throw new AppException('USER_NOT_FOUND');
+    await this.principals.invalidateUser(user.id);
     return this.responseFor(user, await this.rolesForUser(user.id));
   }
 
@@ -261,6 +268,7 @@ export class UsersService {
       return updated;
     });
     if (!user) throw new AppException('USER_NOT_FOUND');
+    await this.principals.invalidateUser(user.id);
     return this.responseFor(user, requestedRoles);
   }
 
@@ -426,6 +434,7 @@ export class UsersService {
         this.auditContext(userId, userId, eventType),
       );
     });
+    await this.principals.invalidateUser(userId);
   }
 
   public async setEmailTwoStep(userId: string, enabled: boolean): Promise<UserWithRoles> {
@@ -444,6 +453,7 @@ export class UsersService {
         ),
       );
     });
+    await this.principals.invalidateUser(userId);
     return this.toUserWithRoles(user, await this.rolesForUser(user.id));
   }
 

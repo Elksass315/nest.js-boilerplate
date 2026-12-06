@@ -3,7 +3,11 @@ import { Test } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 
 import { RequestContextService } from '@/core/request-context/request-context.service';
-import { AuthorizationService, type RoleDefinition } from '@/modules/authorization';
+import {
+  AuthorizationService,
+  PrincipalCacheService,
+  type RoleDefinition,
+} from '@/modules/authorization';
 import { MailService } from '@/modules/mail';
 
 import { UserEntity } from './entities/user.entity';
@@ -65,6 +69,7 @@ describe(UsersService.name, () => {
     saveWithAudit: jest.fn(),
     findSecurityAuditPage: jest.fn(),
   };
+  const principals = { invalidateUser: jest.fn() };
   const authorization = {
     resolveRoles: jest.fn(),
     getRequiredRole: jest.fn(),
@@ -96,6 +101,7 @@ describe(UsersService.name, () => {
         UsersService,
         { provide: UsersRepository, useValue: repository },
         { provide: AuthorizationService, useValue: authorization },
+        { provide: PrincipalCacheService, useValue: principals },
         { provide: MailService, useValue: mail },
         { provide: RequestContextService, useValue: context },
         { provide: getDataSourceToken(), useValue: dataSource },

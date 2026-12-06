@@ -61,6 +61,12 @@ session state.
 Authorization errors use the global localized error contract and retain request/correlation IDs. No
 credentials or personal data enter RBAC logs.
 
+`PrincipalCacheService` (exported) owns the Redis copy of the resolved principal and its session and
+user invalidation markers. Any new code path that changes a user's status, roles, permissions, or
+`authVersion` must call `invalidateUser`; any new session-revocation path must call
+`invalidateSession`. Role definitions change only through seeds, so they are bounded by the cache
+expiry rather than invalidated.
+
 Per-user permission overrides are resolved live as role permissions plus explicit grants minus
 explicit revokes. Collection and authentication resolution load all overrides and permission keys
 in bounded batch queries. The override management permission is seeded only for `super_admin`, and

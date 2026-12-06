@@ -81,7 +81,9 @@ and non-negative failure count.
 `user_roles` stores UUID assignments with a unique `(user_id, role_id)` pair. Role IDs are opaque to
 this module; foreign keys preserve referential integrity without cross-module entity imports.
 `user_security_audits` stores actor, subject, event, safe metadata, request ID, and correlation ID.
-Updates run in service-owned transactions. Status/role mutations increment `authVersion` so later
+Updates run in service-owned transactions. After a status, role, permission-override, password, or
+two-step change commits, the service invalidates the user's cached principals through
+`PrincipalCacheService`. Status/role mutations increment `authVersion` so later
 token validation can invalidate stale authorization state.
 
 `emailTwoStepEnabled` records voluntary enrollment only. `emailTwoStepRequired` is derived on every

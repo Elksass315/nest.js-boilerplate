@@ -2,6 +2,8 @@ import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import type { DataSource, EntityManager, Repository } from 'typeorm';
 
+import { PrincipalCacheService } from '@/modules/authorization';
+
 import { AuthRepository } from './auth.repository';
 import { AuthActionTokenEntity } from './entities/auth-action-token.entity';
 import { AuthEmailVerificationCodeEntity } from './entities/auth-email-verification-code.entity';
@@ -20,6 +22,8 @@ describe(AuthRepository.name, () => {
     revokedAt: null,
     revokeReason: null,
   });
+  const invalidateSession = jest.fn();
+  const principals = { invalidateSession } as unknown as PrincipalCacheService;
   const sessions = {
     findOneBy: jest.fn().mockResolvedValue(session),
     findAndCount: jest.fn().mockResolvedValue([[session], 1]),
@@ -89,6 +93,7 @@ describe(AuthRepository.name, () => {
       providers: [
         AuthRepository,
         { provide: getRepositoryToken(AuthSessionEntity), useValue: sessions },
+        { provide: PrincipalCacheService, useValue: principals },
       ],
     }).compile();
     repository = module.get(AuthRepository);
@@ -120,7 +125,7 @@ describe(AuthRepository.name, () => {
     const tokenBefore = new Date('2026-01-01');
     const sessionBefore = new Date('2025-12-01');
     await expect(
-      new AuthRepository(sessions, dataSource).cleanupOperationalData(
+      new AuthRepository(sessions, principals, dataSource).cleanupOperationalData(
         tokenBefore,
         sessionBefore,
         10,
@@ -143,7 +148,11 @@ describe(AuthRepository.name, () => {
       ),
     } as unknown as DataSource;
     await expect(
-      new AuthRepository(sessions, dataSource).cleanupOperationalData(new Date(), new Date(), 1),
+      new AuthRepository(sessions, principals, dataSource).cleanupOperationalData(
+        new Date(),
+        new Date(),
+        1,
+      ),
     ).resolves.toBe(0);
   });
 
@@ -171,6 +180,7 @@ describe(AuthRepository.name, () => {
     await repository.revokeSession(manager, session, 'logout');
     expect(session.revokeReason).toBe('logout');
     expect(refreshStore.update).toHaveBeenCalled();
+    expect(invalidateSession).toHaveBeenCalledWith(session.id);
   });
 
   it('revokes all except an explicitly retained session and enforces LRU limits', async () => {
