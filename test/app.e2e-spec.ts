@@ -50,9 +50,12 @@ describe('platform foundation (e2e)', () => {
 
     expect(response.body).toEqual(
       expect.objectContaining({
-        status: 'ok',
-        timestamp: expect.any(String),
-        uptimeSeconds: expect.any(Number),
+        success: true,
+        data: expect.objectContaining({
+          status: 'ok',
+          timestamp: expect.any(String),
+          uptimeSeconds: expect.any(Number),
+        }),
       }),
     );
     expect(response.headers).toHaveProperty('x-request-id');
@@ -68,8 +71,11 @@ describe('platform foundation (e2e)', () => {
       .expect(({ body }) => {
         expect(body).toEqual(
           expect.objectContaining({
-            status: 'ok',
-            checks: expect.objectContaining({ database: 'up', redis: 'up', storage: 'up' }),
+            success: true,
+            data: expect.objectContaining({
+              status: 'ok',
+              checks: expect.objectContaining({ database: 'up', redis: 'up', storage: 'up' }),
+            }),
           }),
         );
       });
@@ -184,7 +190,7 @@ describe('platform foundation (e2e)', () => {
       .post('/api/v1/auth/register')
       .send({ fullName: 'Delegated Permission E2E', email, password })
       .expect(201);
-    const userId = String(registration.body.registrationId);
+    const userId = String(registration.body.data.registrationId);
     await app.get(UsersService).verifyEmail(userId);
     const dataSource = app.get(DataSource);
     await dataSource.query(
@@ -199,7 +205,7 @@ describe('platform foundation (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ email, password })
       .expect(200);
-    expect(login.body.user).toEqual(
+    expect(login.body.data.user).toEqual(
       expect.objectContaining({
         emailTwoStepEnabled: false,
         emailTwoStepRequired: false,
@@ -209,7 +215,7 @@ describe('platform foundation (e2e)', () => {
 
     await request(app.getHttpServer())
       .put(`/api/v1/users/${userId}/permissions`)
-      .set('authorization', `Bearer ${String(login.body.accessToken)}`)
+      .set('authorization', `Bearer ${String(login.body.data.accessToken)}`)
       .send({ grants: ['feature-flags.read'], revokes: [] })
       .expect(403)
       .expect(({ body }) => {
@@ -224,12 +230,12 @@ describe('platform foundation (e2e)', () => {
       .post('/api/v1/auth/register')
       .send({ fullName: 'Avatar E2E', email, password })
       .expect(201);
-    await app.get(UsersService).verifyEmail(String(registration.body.registrationId));
+    await app.get(UsersService).verifyEmail(String(registration.body.data.registrationId));
     const login = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email, password })
       .expect(200);
-    const authorization = `Bearer ${String(login.body.accessToken)}`;
+    const authorization = `Bearer ${String(login.body.data.accessToken)}`;
     const avatar = await sharp({
       create: { width: 32, height: 32, channels: 3, background: '#2366aa' },
     })
@@ -291,7 +297,7 @@ describe('platform foundation (e2e)', () => {
       .send({ fileId })
       .expect('x-correlation-id', 'e2e-avatar-claim')
       .expect(200);
-    expect(attached.body.avatar).toEqual(
+    expect(attached.body.data.avatar).toEqual(
       expect.objectContaining({
         fileId,
         mimeType: 'image/png',
@@ -301,7 +307,7 @@ describe('platform foundation (e2e)', () => {
       }),
     );
     await request(app.getHttpServer())
-      .get(new URL(String(attached.body.avatar.url)).pathname)
+      .get(new URL(String(attached.body.data.avatar.url)).pathname)
       .expect('content-type', /image\/png/)
       .expect(200);
 
@@ -334,7 +340,7 @@ describe('platform foundation (e2e)', () => {
     await request(app.getHttpServer())
       .post('/api/v1/auth/verification/confirm')
       .send({
-        registrationId: registration.body.registrationId,
+        registrationId: registration.body.data.registrationId,
         code: extractEmailCode(verificationMail.HTML),
       })
       .expect(200);
@@ -347,14 +353,14 @@ describe('platform foundation (e2e)', () => {
       .set('x-vercel-ip-city', 'Cairo')
       .send({ email, password })
       .expect(200);
-    expect(login.body).toEqual(
+    expect(login.body.data).toEqual(
       expect.objectContaining({
         accessToken: expect.any(String),
         refreshToken: expect.any(String),
         tokenType: 'Bearer',
         expiresIn: expect.any(Number),
         user: expect.objectContaining({
-          id: registration.body.registrationId,
+          id: registration.body.data.registrationId,
           roles: ['user'],
           permissions: expect.any(Array),
         }),
@@ -363,13 +369,13 @@ describe('platform foundation (e2e)', () => {
 
     await request(app.getHttpServer())
       .get('/api/v1/sessions?page=1&limit=20&revoked=false')
-      .set('authorization', `Bearer ${String(login.body.accessToken)}`)
+      .set('authorization', `Bearer ${String(login.body.data.accessToken)}`)
       .expect(200)
       .expect(({ body }) => {
-        expect(body).toEqual(
+        expect(body.data).toEqual(
           expect.objectContaining({ items: expect.any(Array), meta: expect.any(Object) }),
         );
-        expect(body.items).toEqual(
+        expect(body.data.items).toEqual(
           expect.arrayContaining([
             expect.objectContaining({
               revokedAt: null,
@@ -383,12 +389,12 @@ describe('platform foundation (e2e)', () => {
 
     await request(app.getHttpServer())
       .get('/api/v1/users/me/security-audits?page=1&limit=20')
-      .set('authorization', `Bearer ${String(login.body.accessToken)}`)
+      .set('authorization', `Bearer ${String(login.body.data.accessToken)}`)
       .set('x-correlation-id', 'e2e-personal-audit-page')
       .expect('x-correlation-id', 'e2e-personal-audit-page')
       .expect(200)
       .expect(({ body }) => {
-        expect(body).toEqual(
+        expect(body.data).toEqual(
           expect.objectContaining({
             items: expect.arrayContaining([
               expect.objectContaining({
@@ -399,14 +405,14 @@ describe('platform foundation (e2e)', () => {
             meta: expect.objectContaining({ page: 1, limit: 20 }),
           }),
         );
-        expect(body.items[0]).not.toHaveProperty('requestId');
+        expect(body.data.items[0]).not.toHaveProperty('requestId');
       });
 
     const ordinaryUser = await app.get(UsersService).findForAuthentication(email);
     if (!ordinaryUser) throw new Error('Expected authenticated user for audit authorization');
     await request(app.getHttpServer())
       .get(`/api/v1/users/${ordinaryUser.id}/security-audits?page=1&limit=20`)
-      .set('authorization', `Bearer ${String(login.body.accessToken)}`)
+      .set('authorization', `Bearer ${String(login.body.data.accessToken)}`)
       .expect(403)
       .expect(({ body }) => {
         expect(body).toEqual(expect.objectContaining({ code: 'FORBIDDEN' }));
@@ -414,12 +420,12 @@ describe('platform foundation (e2e)', () => {
 
     await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
-      .send({ refreshToken: login.body.refreshToken })
+      .send({ refreshToken: login.body.data.refreshToken })
       .expect(200);
     const reuse = await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
       .set('x-correlation-id', 'e2e-refresh-reuse')
-      .send({ refreshToken: login.body.refreshToken })
+      .send({ refreshToken: login.body.data.refreshToken })
       .expect(401);
     expect(reuse.body).toEqual(
       expect.objectContaining({
@@ -434,16 +440,16 @@ describe('platform foundation (e2e)', () => {
       .expect(200);
     await request(app.getHttpServer())
       .get('/api/v1/sessions?page=1&limit=20&revoked=true')
-      .set('authorization', `Bearer ${String(enrollmentLogin.body.accessToken)}`)
+      .set('authorization', `Bearer ${String(enrollmentLogin.body.data.accessToken)}`)
       .expect(200)
       .expect(({ body }) => {
-        expect(body.items).toEqual(
+        expect(body.data.items).toEqual(
           expect.arrayContaining([expect.objectContaining({ revokedAt: expect.any(String) })]),
         );
       });
     const enrollment = await request(app.getHttpServer())
       .post('/api/v1/auth/two-step/enable/request')
-      .set('authorization', `Bearer ${String(enrollmentLogin.body.accessToken)}`)
+      .set('authorization', `Bearer ${String(enrollmentLogin.body.data.accessToken)}`)
       .set('x-correlation-id', 'e2e-two-step-enrollment')
       .send({ currentPassword: password })
       .expect(200);
@@ -451,29 +457,29 @@ describe('platform foundation (e2e)', () => {
     const enrollmentCode = extractEmailCode(enrollmentMail.HTML);
     const enabled = await request(app.getHttpServer())
       .post('/api/v1/auth/two-step/enable/confirm')
-      .set('authorization', `Bearer ${String(enrollmentLogin.body.accessToken)}`)
-      .send({ challengeToken: enrollment.body.challengeToken, code: enrollmentCode })
+      .set('authorization', `Bearer ${String(enrollmentLogin.body.data.accessToken)}`)
+      .send({ challengeToken: enrollment.body.data.challengeToken, code: enrollmentCode })
       .expect(200);
-    expect(enabled.body.recoveryCodes).toHaveLength(10);
+    expect(enabled.body.data.recoveryCodes).toHaveLength(10);
 
     const protectedLogin = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email, password })
       .expect(200);
-    expect(protectedLogin.body).toEqual(
+    expect(protectedLogin.body.data).toEqual(
       expect.objectContaining({ requiresTwoStep: true, challengeToken: expect.any(String) }),
     );
-    const recoveryCode = String(enabled.body.recoveryCodes[0]);
+    const recoveryCode = String(enabled.body.data.recoveryCodes[0]);
     await request(app.getHttpServer())
       .post('/api/v1/auth/login/two-step')
       .send({
         method: 'recovery_code',
-        challengeToken: protectedLogin.body.challengeToken,
+        challengeToken: protectedLogin.body.data.challengeToken,
         recoveryCode,
       })
       .expect(200)
       .expect(({ body }) => {
-        expect(body).toEqual(expect.objectContaining({ accessToken: expect.any(String) }));
+        expect(body.data).toEqual(expect.objectContaining({ accessToken: expect.any(String) }));
       });
 
     const secondProtectedLogin = await request(app.getHttpServer())
@@ -484,7 +490,7 @@ describe('platform foundation (e2e)', () => {
       .post('/api/v1/auth/login/two-step')
       .send({
         method: 'recovery_code',
-        challengeToken: secondProtectedLogin.body.challengeToken,
+        challengeToken: secondProtectedLogin.body.data.challengeToken,
         recoveryCode,
       })
       .expect(401)
@@ -506,7 +512,7 @@ describe('platform foundation (e2e)', () => {
     await request(app.getHttpServer())
       .post('/api/v1/auth/verification/confirm')
       .send({
-        registrationId: registration.body.registrationId,
+        registrationId: registration.body.data.registrationId,
         code: extractEmailCode(verificationMail.HTML),
       })
       .expect(200);
@@ -531,7 +537,11 @@ describe('platform foundation (e2e)', () => {
       .send({ token, fullName: 'Invited E2E User', password })
       .expect('x-correlation-id', 'e2e-invitation-acceptance')
       .expect(201)
-      .expect({ message: 'Invitation accepted' });
+      .expect(({ body }) => {
+        expect(body).toEqual(
+          expect.objectContaining({ success: true, data: { message: 'Invitation accepted' } }),
+        );
+      });
     await waitForMailSubject('Your team account is ready', invitedEmail);
 
     await request(app.getHttpServer())

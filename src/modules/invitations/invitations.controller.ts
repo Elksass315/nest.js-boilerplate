@@ -61,6 +61,17 @@ const invitationExample = {
   updatedAt: '2026-08-18T12:00:00.000Z',
 };
 const invitationContent = { 'application/json': { example: invitationExample } };
+const invitationPageExample = {
+  items: [invitationExample],
+  meta: {
+    page: 1,
+    limit: 20,
+    totalItems: 1,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  },
+};
 const errorExample = (
   code: ErrorCode,
   route = path,
@@ -202,7 +213,11 @@ export class InvitationsController {
     summary: 'List team invitations',
     description: 'Returns a bounded offset page ordered by newest invitation first.',
   })
-  @ApiOffsetPaginatedResponse(InvitationResponseDto, 'The requested invitation page was returned.')
+  @ApiOffsetPaginatedResponse(
+    InvitationResponseDto,
+    'The requested invitation page was returned.',
+    invitationPageExample,
+  )
   @ApiUnauthorizedResponse({
     description: 'No authenticated principal was provided.',
     content: errorContent('UNAUTHORIZED'),

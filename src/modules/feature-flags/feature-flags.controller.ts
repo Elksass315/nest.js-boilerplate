@@ -43,6 +43,17 @@ const flagExample = {
 };
 const error = (code: ErrorCode): Record<string, { example: Record<string, unknown> }> =>
   swaggerErrorContent(code, path);
+const featureFlagPageExample = {
+  items: [flagExample],
+  meta: {
+    page: 1,
+    limit: 20,
+    totalItems: 1,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  },
+};
 
 @ApiTags('feature flags')
 @Controller({ path: 'feature-flags', version: API_VERSION })
@@ -58,6 +69,7 @@ export class FeatureFlagsController {
   @ApiOffsetPaginatedResponse(
     FeatureFlagResponseDto,
     'The requested feature-flag page was returned.',
+    featureFlagPageExample,
   )
   @ApiUnauthorizedResponse({
     description: 'Authentication is required.',
