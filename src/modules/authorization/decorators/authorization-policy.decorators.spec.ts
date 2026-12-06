@@ -5,7 +5,6 @@ import {
   PUBLIC_ROUTE_KEY,
   REQUIRED_PERMISSIONS_KEY,
 } from '../authorization.constants';
-import { PermissionsGuard } from '../guards/permissions.guard';
 import { Public } from './public.decorator';
 import { RequireAuthenticated } from './require-authenticated.decorator';
 import { RequirePermissions } from './require-permissions.decorator';
@@ -28,22 +27,22 @@ describe('authorization policy decorators', () => {
     }
   }
 
-  it('installs the permission guard with authenticated metadata', () => {
+  it('marks authenticated routes for the global permission guard', () => {
     expect(
       Reflect.getMetadata(AUTHENTICATED_ROUTE_KEY, TestController.prototype.authenticated),
     ).toBe(true);
-    expect(Reflect.getMetadata(GUARDS_METADATA, TestController.prototype.authenticated)).toContain(
-      PermissionsGuard,
-    );
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, TestController.prototype.authenticated),
+    ).toBeUndefined();
   });
 
-  it('installs the permission guard with required permissions', () => {
+  it('marks required permissions for the global permission guard', () => {
     expect(
       Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, TestController.prototype.permitted),
     ).toEqual(['users.read']);
-    expect(Reflect.getMetadata(GUARDS_METADATA, TestController.prototype.permitted)).toContain(
-      PermissionsGuard,
-    );
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, TestController.prototype.permitted),
+    ).toBeUndefined();
   });
 
   it('marks intentionally anonymous routes', () => {

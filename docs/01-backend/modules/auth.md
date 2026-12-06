@@ -19,9 +19,17 @@ crypto provider or password hash through HTTP.
 
 The global access-token guard treats a missing bearer header as anonymous so public endpoints remain
 available. When a bearer header exists it verifies signature, issuer, audience, expiry, session,
-user status, and `authVersion`, then builds permissions from current persisted roles. Protected
-controllers still use `RequireAuthenticated` or `RequirePermissions`; anonymous access is rejected
-by `PermissionsGuard`.
+user status, and `authVersion`, then builds permissions from current persisted roles. `AuthModule`
+registers the global default-deny `PermissionsGuard` immediately after the access-token guard; the
+order is load-bearing. Every route must declare `Public`, `RequireAuthenticated`, or
+`RequirePermissions`: anonymous access to a protected route is `401 UNAUTHORIZED`, and a route with
+no declared policy is `403 FORBIDDEN` for every caller. See the
+[authorization module](authorization.md#default-deny-route-policy).
+
+`Public` auth routes: `register`, `verification/resend`, `verification/confirm`, `login`,
+`login/two-step`, `refresh`, `forgot-password`, and `reset-password`. Every other auth route
+(`change-password`, all `two-step/*` routes, `logout`) and every `/sessions` route requires
+authentication.
 
 ## API contracts
 
@@ -177,7 +185,8 @@ audits are retained.
 Unit tests cover Argon2/JWT operations, pending-registration takeover resistance (a later
 re-registration's code or token cannot activate another attempt's credentials), verification code expiry,
 attempts and consumption, generic recovery, token consumption, failure suppression, enriched login, session
-limits, rotation/reuse, auth-version invalidation, ownership, guards, Swagger bearer metadata,
+limits, rotation/reuse, auth-version invalidation, ownership, guards and their global order, Swagger
+bearer metadata,
 delegation, and password revocation. Migration validation and E2E tests run against PostgreSQL and
 Redis. Rollback removes auth-owned tables only; users and RBAC remain intact.
 
