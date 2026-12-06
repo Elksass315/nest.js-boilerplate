@@ -1,6 +1,6 @@
 import type { QueryRunner } from 'typeorm';
 
-import { rbacSeed } from './002-rbac.seed';
+import { rbacSeed } from './1786489546000-rbac.seed';
 
 describe('RBAC seed', () => {
   it('inserts all fixed roles, permissions, and effective assignments', async () => {

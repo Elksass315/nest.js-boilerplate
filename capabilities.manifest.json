@@ -31,7 +31,7 @@
       "dependencies": [],
       "sourcePaths": ["src/modules/authorization"],
       "migrationPaths": [],
-      "seedPaths": ["src/database/seeds/002-rbac.seed.ts"],
+      "seedPaths": ["src/database/seeds/1786489546000-rbac.seed.ts"],
       "configurationPaths": [],
       "environmentKeys": [],
       "workerProcesses": [],
@@ -47,7 +47,7 @@
         "src/database/migrations/1786579200000-CreateIdentityCore.ts",
         "src/database/migrations/1787184000000-IndexSecurityAuditPagination.ts"
       ],
-      "seedPaths": ["src/database/seeds/006-user-permission-overrides-rbac.seed.ts"],
+      "seedPaths": ["src/database/seeds/1787786213000-user-permission-overrides-rbac.seed.ts"],
       "configurationPaths": [],
       "environmentKeys": [],
       "workerProcesses": [],
@@ -63,7 +63,7 @@
         "src/database/migrations/1786752000000-CreateIdentityEmailSecurity.ts",
         "src/database/migrations/1787356800000-CreateEmailVerificationCodes.ts"
       ],
-      "seedPaths": ["src/database/seeds/004-security-audit-rbac.seed.ts"],
+      "seedPaths": ["src/database/seeds/1787081583000-security-audit-rbac.seed.ts"],
       "configurationPaths": ["src/config/auth.config.ts"],
       "environmentKeys": [],
       "workerProcesses": [],
@@ -92,7 +92,7 @@
       "dependencies": ["users"],
       "sourcePaths": ["src/modules/users/entities/user-security-audit.entity.ts"],
       "migrationPaths": [],
-      "seedPaths": ["src/database/seeds/004-security-audit-rbac.seed.ts"],
+      "seedPaths": ["src/database/seeds/1787081583000-security-audit-rbac.seed.ts"],
       "configurationPaths": [],
       "environmentKeys": [],
       "workerProcesses": [],
@@ -243,7 +243,7 @@
         "src/database/migrations/1787011200000-CreateTeamInvitations.ts",
         "src/database/migrations/1787097600000-IndexInvitationTokenHash.ts"
       ],
-      "seedPaths": ["src/database/seeds/003-team-invitations-rbac.seed.ts"],
+      "seedPaths": ["src/database/seeds/1787046451000-team-invitations-rbac.seed.ts"],
       "configurationPaths": ["src/config/invitations.config.ts"],
       "testPaths": [
         "src/config/invitations.config.spec.ts",
@@ -268,7 +268,7 @@
         "seedDefinitions": [
           {
             "name": "teamInvitationsRbacSeed",
-            "path": "./003-team-invitations-rbac.seed"
+            "path": "./1787046451000-team-invitations-rbac.seed"
           }
         ],
         "outboxQueues": [],
@@ -283,7 +283,7 @@
       "dependencies": [],
       "sourcePaths": ["src/modules/feature-flags"],
       "migrationPaths": ["src/database/migrations/1787270400000-CreateFeatureFlags.ts"],
-      "seedPaths": ["src/database/seeds/005-feature-flags-rbac.seed.ts"],
+      "seedPaths": ["src/database/seeds/1787587385000-feature-flags-rbac.seed.ts"],
       "configurationPaths": [],
       "testPaths": [],
       "environmentKeys": [],
@@ -297,7 +297,7 @@
         "packageScripts": [],
         "nestAssets": [],
         "seedDefinitions": [
-          { "name": "featureFlagsRbacSeed", "path": "./005-feature-flags-rbac.seed" }
+          { "name": "featureFlagsRbacSeed", "path": "./1787587385000-feature-flags-rbac.seed" }
         ],
         "outboxQueues": [],
         "maintenanceCleaners": [],

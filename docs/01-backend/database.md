@@ -32,8 +32,13 @@ feature branches who both claim the next counter value produce a filename collis
 different seeds sharing one ID when merged into `develop`. A timestamp captured at authoring time
 does not collide across branches. Register new seeds by appending to the `SEED_REGISTRY` array in
 `seed.registry.ts`; ascending timestamps already sort chronologically, so appending preserves
-execution order. Existing sequentially numbered seeds (`002`-`006`) are immutable history and are
-never renamed to the new scheme.
+execution order. Every seed in the repository follows this scheme. The five seeds that originally
+shipped with sequential prefixes (`002`-`006`) were renamed, and migration
+`1796505921000-RenameSeedHistoryIdsToEpoch` rewrites their `app_seed_history` IDs and checksums so
+an already-seeded database does not run them again. That migration only touches rows that still
+carry the checksum this template shipped; a project that changed one of those seeds before applying
+it must reconcile that row by hand. `tools/check-architecture.mjs` rejects any seed file whose
+prefix is not a 13-digit timestamp.
 
 The RBAC seeds never contain administrator credentials. After migrations and seeds have completed,
 run `pnpm auth:bootstrap-admin` once from an interactive terminal to create the first active,
@@ -43,19 +48,19 @@ bootstrap passwords in seed files, committed environment files, or API requests.
 
 Migration `1787011200000-CreateTeamInvitations` adds invitation lifecycle metadata, foreign keys,
 bounded send counts, expiry indexes, and one pending invitation per normalized email. Immutable seed
-`003-team-invitations-rbac` adds the corresponding fixed RBAC permissions. Invitation tokens persist
+`1787046451000-team-invitations-rbac` adds the corresponding fixed RBAC permissions. Invitation tokens persist
 only as SHA-256 hashes; creation, resend, and revoke use service-owned transactions and row locks.
 Migration `1787097600000-IndexInvitationTokenHash` adds the unique token-hash lookup required for
 locked, single-use acceptance. Acceptance commits the active user, fixed-role assignment, correlated
 audit, and invitation transition together; a uniqueness race rolls back the entire transaction.
 
 Migration `1787184000000-IndexSecurityAuditPagination` supports deterministic personal and
-cross-user security-audit pages. Immutable seed `004-security-audit-rbac` adds the dedicated
+cross-user security-audit pages. Immutable seed `1787081583000-security-audit-rbac` adds the dedicated
 cross-user permission to the super-administrator role without changing earlier seed checksums.
 
 Migration `1787270400000-CreateFeatureFlags` adds global flag definitions with optimistic versions
 and append-only change audits containing request/correlation context. Creation and effective state
-changes write the flag and audit in one transaction. Immutable seed `005-feature-flags-rbac` adds
+changes write the flag and audit in one transaction. Immutable seed `1787587385000-feature-flags-rbac` adds
 read and management permissions but intentionally creates no project-specific flags.
 
 Migration `1787356800000-CreateEmailVerificationCodes` replaces registration link persistence with
@@ -72,7 +77,7 @@ from current role assignments and never rewrite this column, including invitatio
 promotion, and demotion.
 
 Migration `1787529600000-CreateUserPermissionOverrides` creates grant/revoke rows owned by users
-and catalog permissions. Immutable seed `006-user-permission-overrides-rbac` grants only
+and catalog permissions. Immutable seed `1787786213000-user-permission-overrides-rbac` grants only
 `super_admin` the `users.permissions.manage` permission.
 
 Migration `1787702400000-CreateUserAvatarAssociations` creates the optional

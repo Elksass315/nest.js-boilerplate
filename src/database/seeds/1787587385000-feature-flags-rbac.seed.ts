@@ -26,7 +26,7 @@ const assignments = [
   ],
 ] as const;
 export const featureFlagsRbacSeed: SeedDefinition = {
-  id: '005-feature-flags-rbac',
+  id: '1787587385000-feature-flags-rbac',
   description: 'Install feature-flag read and management permissions',
   checksumSource: { permissions, assignments },
   run: async (queryRunner) => {

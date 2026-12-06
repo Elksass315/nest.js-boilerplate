@@ -42,12 +42,12 @@ descriptions, and effective permission keys. Swagger documents exact payloads.
 
 `authorization_roles`, `authorization_permissions`, and `authorization_role_permissions` use UUID
 base entities, unique stable keys, unique role-permission pairs, and cascading internal foreign keys.
-Seed `002-rbac` installs the base deterministic IDs. Immutable seed `003-team-invitations-rbac`
+Seed `1786489546000-rbac` installs the base deterministic IDs. Immutable seed `1787046451000-team-invitations-rbac`
 adds invitation permissions without changing the checksum of the applied base seed. Applied seed
 content must never be edited; policy changes require a new ordered seed. Immutable seed
-`004-security-audit-rbac` adds `users.security-audits.read.any` only to `super_admin`; administrators
+`1787081583000-security-audit-rbac` adds `users.security-audits.read.any` only to `super_admin`; administrators
 retain read-only user lookup but cannot inspect another user's security history.
-Immutable seed `005-feature-flags-rbac` grants `feature-flags.read` to administrators and super
+Immutable seed `1787587385000-feature-flags-rbac` grants `feature-flags.read` to administrators and super
 administrators, while `feature-flags.manage` remains restricted to super administrators.
 
 ## Security and observability

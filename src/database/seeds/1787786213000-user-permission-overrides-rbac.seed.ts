@@ -7,7 +7,7 @@ const permission = [
 ] as const;
 
 export const userPermissionOverridesRbacSeed: SeedDefinition = {
-  id: '006-user-permission-overrides-rbac',
+  id: '1787786213000-user-permission-overrides-rbac',
   description: 'Install per-user permission management for super administrators',
   checksumSource: { permission },
   run: async (queryRunner) => {
