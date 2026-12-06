@@ -61,6 +61,9 @@ the deployment network.
 Production dependency installation ignores arbitrary lifecycle scripts and explicitly rebuilds only
 the approved native `argon2` and `sharp` packages. CI must build and scan the runtime image so the
 Sharp/libvips binary matches the pinned Node 24 Debian runtime.
+The runtime stage applies available Debian security updates (`apt-get upgrade`, apt lists removed) on
+top of the digest-pinned Node base so fixable HIGH/CRITICAL OS-package findings do not block the
+Trivy gate between base-image digest bumps.
 
 Redis uses append-only persistence and `noeviction`. BullMQ must never run against an eviction
 policy because evicted queue keys can corrupt job state. Capacity alerts and scaling must address
