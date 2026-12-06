@@ -272,7 +272,12 @@ export class UsersService {
     return this.responseFor(user, requestedRoles);
   }
 
-  public async createOrUpdatePendingUser(
+  /**
+   * Returns the pending account for a normalized email, creating it with the first submitted
+   * credentials. A repeated registration never changes stored credentials: auth applies the
+   * credentials of whichever registration attempt is confirmed through its emailed code.
+   */
+  public async findOrCreatePendingUser(
     input: CreatePendingUserInput,
     transactionManager?: EntityManager,
   ): Promise<UserWithRoles> {
@@ -284,14 +289,11 @@ export class UsersService {
         if (existing.status !== 'pending_verification') {
           throw new AppException('EMAIL_ALREADY_REGISTERED');
         }
-        existing.fullName = input.fullName;
-        existing.email = input.email;
-        existing.passwordHash = input.passwordHash;
-        return this.repository.saveWithAudit(
+        await this.repository.appendAudit(
           manager,
-          existing,
           this.auditContext(existing.id, null, 'auth.registration.updated'),
         );
+        return existing;
       }
       return this.repository.createWithRole(
         manager,
@@ -377,6 +379,31 @@ export class UsersService {
       ? await verify(transactionManager)
       : await this.dataSource.transaction(verify);
     return this.toUserWithRoles(user, await this.rolesForUser(user.id));
+  }
+
+  /**
+   * Activates a pending account with the credentials of the confirmed registration attempt.
+   * Returns false without writing when the account is missing or no longer pending.
+   */
+  public async completePendingRegistration(
+    userId: string,
+    credentials: Pick<CreatePendingUserInput, 'fullName' | 'passwordHash'>,
+    manager: EntityManager,
+  ): Promise<boolean> {
+    const current = await this.repository.findByIdForUpdate(manager, userId);
+    if (current?.status === 'suspended') throw new AppException('ACCOUNT_SUSPENDED');
+    if (current?.status !== 'pending_verification') return false;
+    current.fullName = credentials.fullName;
+    current.passwordHash = credentials.passwordHash;
+    current.emailVerifiedAt ??= new Date();
+    current.status = 'active';
+    current.authVersion += 1;
+    await this.repository.saveWithAudit(
+      manager,
+      current,
+      this.auditContext(userId, userId, 'auth.email.verified'),
+    );
+    return true;
   }
 
   public async recordFailedLogin(
