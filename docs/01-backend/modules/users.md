@@ -78,6 +78,10 @@ status, email verification time, email two-step flag, `authVersion`, failed-logi
 expiration. The database enforces unique normalized email, allowed statuses, positive auth version,
 and non-negative failure count.
 
+`recordFailedLogin` runs under a row lock. While `lock expiration` is in the future it audits the attempt
+(`locked: true`, `failureSuppressed: true`) without changing the counter or extending the lock; after the lock
+has expired it restarts the counter at one before applying the threshold.
+
 `user_roles` stores UUID assignments with a unique `(user_id, role_id)` pair. Role IDs are opaque to
 this module; foreign keys preserve referential integrity without cross-module entity imports.
 `user_security_audits` stores actor, subject, event, safe metadata, request ID, and correlation ID.

@@ -284,7 +284,8 @@ export class AuthController {
     },
   })
   @ApiUnauthorizedResponse({
-    description: 'Credentials are invalid.',
+    description:
+      'Credentials are invalid, or the account is temporarily locked after repeated failures (indistinguishable by design).',
     content: errorContent('INVALID_CREDENTIALS', `${AUTH_PATH}/login`),
   })
   @ApiForbiddenResponse({

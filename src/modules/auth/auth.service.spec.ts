@@ -500,13 +500,28 @@ describe(AuthService.name, () => {
 
     await expectErrorCode(service.login(user.email, 'wrong'), 'INVALID_CREDENTIALS');
 
-    expect(users.recordFailedLogin).not.toHaveBeenCalled();
+    expect(users.recordFailedLogin).toHaveBeenCalledWith(user.id, 5, 900);
   });
 
-  it('allows valid credentials to clear failure suppression', async () => {
+  it('rejects a correct password while the account is locked and audits the attempt', async () => {
     users.findForAuthentication.mockResolvedValue({
       ...user,
       lockedUntil: new Date(Date.now() + 60_000),
+    });
+    crypto.verifyPassword.mockResolvedValue(true);
+
+    await expectErrorCode(service.login(user.email, 'correct'), 'INVALID_CREDENTIALS');
+
+    expect(crypto.verifyPassword).toHaveBeenCalled();
+    expect(users.recordFailedLogin).toHaveBeenCalledWith(user.id, 5, 900);
+    expect(users.recordSuccessfulLogin).not.toHaveBeenCalled();
+  });
+
+  it('authenticates and resets counters once the lock has expired', async () => {
+    users.findForAuthentication.mockResolvedValue({
+      ...user,
+      failedLoginCount: 5,
+      lockedUntil: new Date(Date.now() - 1_000),
     });
     crypto.verifyPassword.mockResolvedValue(true);
 
@@ -514,6 +529,7 @@ describe(AuthService.name, () => {
       expect.objectContaining({ accessToken: 'access-token' }),
     );
 
+    expect(users.recordFailedLogin).not.toHaveBeenCalled();
     expect(users.recordSuccessfulLogin).toHaveBeenCalledWith(user.id);
   });
 

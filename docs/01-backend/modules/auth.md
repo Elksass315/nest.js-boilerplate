@@ -3,7 +3,7 @@
 ## Purpose and scope
 
 `auth` owns registration orchestration, email-verification codes and password-reset tokens, credential
-checks, failure suppression, JWT access tokens, rotating refresh tokens, user-owned sessions, email
+checks, temporary login lock, JWT access tokens, rotating refresh tokens, user-owned sessions, email
 two-step challenges, and recovery codes. It does not own user persistence, RBAC definitions, SMTP
 delivery, social login, or trusted devices.
 
@@ -126,11 +126,16 @@ Refresh and action tokens use 32 cryptographically random bytes and are never st
 Email verification and two-step codes contain six cryptographically generated digits. Recovery codes contain 64 random bits,
 are formatted for manual entry, and are never returned after enrollment/regeneration completes.
 
-Unknown-email login performs dummy Argon2 verification. Five failed attempts activate a 15-minute
-failure-suppression window by default. Password verification continues during suppression, and the
-suppression state is not repeatedly written for each request. Failure suppression never changes the
-authentication result: invalid credentials return the generic
-`INVALID_CREDENTIALS`, while correct credentials authenticate and clear the suppression state. Audit
+Unknown-email login performs dummy Argon2 verification. Five failed attempts
+(`AUTH_MAX_FAILED_LOGIN_ATTEMPTS`) lock the account for 15 minutes (`AUTH_LOGIN_LOCK_SECONDS`) by
+default. While the lock is active every login is rejected with the generic `INVALID_CREDENTIALS`,
+even with the correct password, so the response never reveals that the account exists or is locked
+(`ACCOUNT_LOCKED` is not emitted). Password verification still runs so timing stays uniform. Each
+rejected attempt during the lock is audited as `auth.login.failed` with `locked: true` and
+`failureSuppressed: true`, but it neither increments the counter nor extends `lockedUntil`, so the
+lock lasts at most the configured window from the attempt that triggered it. The first login after
+the lock expires is evaluated normally: correct credentials authenticate and reset the counter; a
+wrong password starts a fresh failure window. Audit
 events receive request and correlation IDs; logs never contain passwords,
 raw tokens, or full recipient addresses. Security mail is durable once its owning transaction
 commits and is relayed asynchronously through the transactional outbox.

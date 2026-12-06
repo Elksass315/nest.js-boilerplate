@@ -222,8 +222,9 @@ export class AuthService {
       throw new AppException('INVALID_CREDENTIALS');
     }
     const locked = user.lockedUntil !== null && user.lockedUntil > new Date();
-    if (!(await this.crypto.verifyPassword(user.passwordHash, password))) {
-      if (!locked) await this.users.recordFailedLogin(user.id, this.maxAttempts, this.lockSeconds);
+    const passwordValid = await this.crypto.verifyPassword(user.passwordHash, password);
+    if (locked || !passwordValid) {
+      await this.users.recordFailedLogin(user.id, this.maxAttempts, this.lockSeconds);
       throw new AppException('INVALID_CREDENTIALS');
     }
     this.assertLoginAllowed(user);
