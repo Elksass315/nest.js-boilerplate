@@ -44,6 +44,16 @@ existing upload. Global CORS passes feature-owned upload capability requests thr
 handler while continuing to answer ordinary preflight requests itself. Upload completion records
 SHA-256 before the file may be claimed.
 
+Termination (tus `DELETE`) removes the file row only after tus answers `204`, which happens only
+when the ownership/purpose/expiry hook passed and the store removed the upload bytes. tus 2.x turns
+hook and store errors into an error response instead of rejecting `handle()`, so a rejected or
+failed termination (`403 FILE_OWNERSHIP_MISMATCH`, `404 FILE_NOT_FOUND`, `410`, `503`) leaves the
+row intact. Files in `ready` or `deleting` status cannot be terminated through tus and return
+`409 RESOURCE_CONFLICT`: a claimed file belongs to its consumer's association and must be removed
+through that feature's audited path (for avatars, `DELETE /api/v1/users/me/avatar`), which
+schedules correlated byte cleanup. Unclaimed `uploading`, `uploaded`, and `failed` uploads can still
+be cancelled by their owner.
+
 The public service also exposes bounded owned-upload reads, processed-byte staging, transactional
 claim/deletion operations, and batched public descriptors. Consumers never receive a provider
 instance. Processed content is written to a deterministic server-generated `ready/<file-id>` key

@@ -8,11 +8,50 @@ import { AppException } from '@/core/errors/app.exception';
 import type { OutboxRepository } from '@/core/outbox/outbox.repository';
 import type { DataSource } from 'typeorm';
 
+import type { Request, Response } from 'express';
+
 import type { FilesRepository } from './files.repository';
 import { FilesService } from './files.service';
-import type { StoredFile, StorageProvider } from './files.types';
+import type { StoredFile, StorageProvider, TusRequestContext } from './files.types';
 import type { StorageProviderFactory } from './providers/storage-provider.factory';
 import type { RedisTusLocker } from './redis-tus-locker';
+import { loadTusRuntime, type TusRuntime } from './tus-loader.cjs';
+
+jest.mock('./tus-loader.cjs', () => ({ loadTusRuntime: jest.fn() }));
+
+interface FakeTusOptions {
+  datastore: { remove: (id: string) => Promise<void> };
+  onIncomingRequest: (request: Request, uploadId: string) => Promise<void>;
+  onResponseError: (request: Request, error: Error) => { status_code: number; body: string };
+}
+
+/**
+ * Mirrors @tus/server 2.4.3 DELETE handling: hook and store errors are converted into an
+ * error response by the server instead of rejecting `handle()`, and 204 is written only
+ * after `onIncomingRequest` and `datastore.remove` both succeed.
+ */
+class FakeTusServer {
+  public static lastBody = '';
+
+  public constructor(private readonly options: FakeTusOptions) {}
+
+  public async handle(request: Request, response: Response): Promise<void> {
+    const uploadId = request.path.split('/').pop() ?? '';
+    try {
+      await this.options.onIncomingRequest(request, uploadId);
+      await this.options.datastore.remove(uploadId);
+      response.statusCode = 204;
+      FakeTusServer.lastBody = '';
+    } catch (error) {
+      const mapped = this.options.onResponseError(
+        request,
+        error instanceof Error ? error : new Error('Unknown tus failure'),
+      );
+      response.statusCode = mapped.status_code;
+      FakeTusServer.lastBody = mapped.body;
+    }
+  }
+}
 
 describe(FilesService.name, () => {
   const repository = {
@@ -283,6 +322,126 @@ describe(FilesService.name, () => {
       expect.objectContaining({ fileId: 'file-1', correlationId: 'correlation-1' }),
       expect.stringContaining('recovered by the sweeper'),
     );
+  });
+
+  describe('tus termination', () => {
+    const uploadId = '4e951b98-9250-4414-b88c-33f184543d8c';
+    const routePath = '/api/v1/users/me/avatar/uploads';
+    let tusStoreRemove: jest.Mock;
+
+    beforeEach(async () => {
+      jest.mocked(loadTusRuntime).mockResolvedValue({
+        Server: FakeTusServer,
+      } as unknown as TusRuntime);
+      tusStoreRemove = jest.mocked((await local.tusStore()).remove);
+      tusStoreRemove.mockReset();
+      tusStoreRemove.mockResolvedValue(undefined);
+    });
+
+    async function terminate(uploaderId: string): Promise<{ status: number; code?: string }> {
+      const response = { statusCode: 200 } as Response;
+      await service.handleTus(
+        {
+          method: 'DELETE',
+          path: `${routePath}/${uploadId}`,
+          originalUrl: `${routePath}/${uploadId}`,
+        } as Request,
+        response,
+        tusContext(uploaderId),
+      );
+      const body = FakeTusServer.lastBody;
+      return body
+        ? { status: response.statusCode, code: (JSON.parse(body) as { code: string }).code }
+        : { status: response.statusCode };
+    }
+
+    function tusContext(uploaderId: string): TusRequestContext {
+      return {
+        uploaderId,
+        requestId: 'request-1',
+        correlationId: 'correlation-1',
+        routePath,
+        policy: {
+          purpose: 'user_avatar',
+          maxBytes: 10,
+          allowedDeclaredMimeTypes: ['image/png'],
+        },
+      };
+    }
+
+    function activeUpload(overrides: Partial<StoredFile> = {}): StoredFile {
+      return storedFile({
+        id: uploadId,
+        storageKey: uploadId,
+        status: 'uploading',
+        visibility: 'protected',
+        expiresAt: new Date('2099-08-15T00:00:00Z'),
+        ...overrides,
+      });
+    }
+
+    it('removes bytes and metadata after an owner terminates an active upload', async () => {
+      repository.findById.mockResolvedValue(activeUpload());
+
+      await expect(terminate('user-1')).resolves.toEqual({ status: 204 });
+
+      expect(tusStoreRemove).toHaveBeenCalledWith(uploadId);
+      expect(repository.removeMetadata).toHaveBeenCalledWith(uploadId);
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.objectContaining({ fileId: uploadId, correlationId: 'correlation-1' }),
+        'Resumable upload terminated',
+      );
+    });
+
+    it('keeps another user upload intact when termination is rejected', async () => {
+      repository.findById.mockResolvedValue(activeUpload({ uploadedBy: 'owner-user' }));
+
+      await expect(terminate('attacker-user')).resolves.toEqual({
+        status: 403,
+        code: 'FILE_OWNERSHIP_MISMATCH',
+      });
+
+      expect(tusStoreRemove).not.toHaveBeenCalled();
+      expect(repository.removeMetadata).not.toHaveBeenCalled();
+    });
+
+    it('keeps metadata when the upload is missing or belongs to another purpose', async () => {
+      repository.findById.mockResolvedValue(null);
+      await expect(terminate('user-1')).resolves.toEqual({ status: 404, code: 'FILE_NOT_FOUND' });
+
+      repository.findById.mockResolvedValue(activeUpload({ purpose: 'other_purpose' }));
+      await expect(terminate('user-1')).resolves.toEqual({ status: 404, code: 'FILE_NOT_FOUND' });
+
+      expect(tusStoreRemove).not.toHaveBeenCalled();
+      expect(repository.removeMetadata).not.toHaveBeenCalled();
+    });
+
+    it.each(['ready', 'deleting'] as const)(
+      'refuses to terminate an owned %s file through tus',
+      async (status) => {
+        repository.findById.mockResolvedValue(activeUpload({ status }));
+
+        await expect(terminate('user-1')).resolves.toEqual({
+          status: 409,
+          code: 'RESOURCE_CONFLICT',
+        });
+
+        expect(tusStoreRemove).not.toHaveBeenCalled();
+        expect(repository.removeMetadata).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keeps metadata when storage fails to remove the upload bytes', async () => {
+      repository.findById.mockResolvedValue(activeUpload());
+      tusStoreRemove.mockRejectedValue(new Error('storage unavailable'));
+
+      await expect(terminate('user-1')).resolves.toEqual({
+        status: 503,
+        code: 'FILE_STORAGE_UNAVAILABLE',
+      });
+
+      expect(repository.removeMetadata).not.toHaveBeenCalled();
+    });
   });
 });
 
