@@ -1,6 +1,6 @@
 import type { QueryRunner } from 'typeorm';
 
-import { userPermissionOverridesRbacSeed } from './006-user-permission-overrides-rbac.seed';
+import { userPermissionOverridesRbacSeed } from './1787786213000-user-permission-overrides-rbac.seed';
 
 describe('user-permission-overrides RBAC seed', () => {
   it('assigns permission administration only to the super-administrator role', async () => {

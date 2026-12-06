@@ -302,7 +302,7 @@ export class UserAvatarUploadsController {
   @ApiOperation({
     summary: 'Terminate an avatar upload',
     description:
-      'Terminates an owned incomplete upload and removes its temporary bytes and metadata.',
+      'Terminates an owned upload that has not been attached as an avatar and removes its temporary bytes and metadata. Metadata is removed only after the owner check passes and storage confirms termination. Attached avatars are removed through DELETE /api/v1/users/me/avatar instead.',
   })
   @ApiHeader({
     name: 'Tus-Resumable',
@@ -333,6 +333,11 @@ export class UserAvatarUploadsController {
     description: 'The upload does not exist for this purpose.',
     content: errorContent('FILE_NOT_FOUND'),
   })
+  @ApiConflictResponse({
+    description:
+      'The file is already attached as an avatar or is being deleted; use DELETE /api/v1/users/me/avatar to remove an attached avatar.',
+    content: errorContent('RESOURCE_CONFLICT'),
+  })
   @ApiGoneResponse({
     description: 'The upload expired.',
     content: errorContent('FILE_UPLOAD_EXPIRED'),
@@ -342,7 +347,7 @@ export class UserAvatarUploadsController {
     content: errorContent('TUS_VERSION_UNSUPPORTED'),
   })
   @ApiServiceUnavailableResponse({
-    description: 'Storage failed while terminating the upload.',
+    description: 'Storage failed while terminating the upload; the upload metadata is kept.',
     content: errorContent('FILE_STORAGE_UNAVAILABLE'),
   })
   public terminate(

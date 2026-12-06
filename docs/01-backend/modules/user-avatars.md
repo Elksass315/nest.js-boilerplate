@@ -29,7 +29,7 @@ capability. Capability discovery is explicitly public; every stateful route decl
 | POST    | `/users/me/avatar/uploads`           | authenticated owner         | 201     | 400, 401, 412, 413, 415, 503           |
 | HEAD    | `/users/me/avatar/uploads/:uploadId` | authenticated owner         | 200     | 400, 401, 403, 404, 410, 412, 503      |
 | PATCH   | `/users/me/avatar/uploads/:uploadId` | authenticated owner         | 204     | 400, 401, 403, 404, 409, 410, 412, 503 |
-| DELETE  | `/users/me/avatar/uploads/:uploadId` | authenticated owner         | 204     | 400, 401, 403, 404, 410, 412, 503      |
+| DELETE  | `/users/me/avatar/uploads/:uploadId` | authenticated owner         | 204     | 400, 401, 403, 404, 409, 410, 412, 503 |
 | PATCH   | `/users/me/avatar`                   | authenticated owner         | 200     | 401, 404, 409, 413, 415, 422, 503      |
 | DELETE  | `/users/me/avatar`                   | authenticated owner         | 204     | 401, 404, 503                          |
 
@@ -44,6 +44,9 @@ backfills the legacy `users.avatar_file_id` column. Migration
 Avatar uploads remain authenticated, protected by default, purpose-bound, and limited to JPEG, PNG,
 and WebP. Declared MIME, filename extension, and decoded format must agree; animation, excessive
 dimensions, and excessive decoded pixels are rejected. Sanitization re-encodes without metadata.
+Upload termination (`DELETE /users/me/avatar/uploads/:uploadId`) only cancels the caller's
+unattached upload; another user's upload is left intact (403), and an attached or deleting file
+returns `409 RESOURCE_CONFLICT` so avatar removal always goes through `DELETE /users/me/avatar`.
 Unit tests cover dependency resolution, public-boundary imports, association uniqueness, and the
 existing upload controller contract. Migration tests cover backfill, foreign keys, and rollback.
 

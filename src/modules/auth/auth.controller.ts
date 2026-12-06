@@ -143,14 +143,18 @@ export class AuthController {
   @ApiOperation({
     summary: 'Register an account',
     description:
-      'Creates a pending account or revises an existing pending account and emails a six-digit verification code.',
+      'Starts a registration attempt for a new or still-pending account and emails a six-digit verification code. ' +
+      'The response carries an opaque registrationToken returned only to this caller; confirmation and resend ' +
+      'require it, and only the name and password submitted with the confirmed attempt are applied to the account. ' +
+      'A repeated registration for a pending email never changes stored credentials.',
   })
   @ApiCreatedResponse({
-    description: 'The pending registration was saved and verification delivery was requested.',
+    description: 'The registration attempt was saved and verification delivery was requested.',
     content: {
       'application/json': {
         example: {
           registrationId: '7b3f8ed4-73ef-4afe-8703-b10dd32f3820',
+          registrationToken: 'cmVnaXN0cmF0aW9uLXRva2VuLWV4YW1wbGUtMTIzNDU',
           verificationExpiresIn: 600,
           message: 'Registration accepted; enter the code sent to your email',
         },
@@ -174,7 +178,9 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Resend email verification',
-    description: 'Returns the same response whether an eligible pending account exists.',
+    description:
+      'Issues a fresh code for the registration attempt identified by registrationId and registrationToken. ' +
+      'Returns the same response whether or not an eligible pending attempt exists.',
   })
   @ApiOkResponse({
     description: 'The generic resend response was returned.',
@@ -188,15 +194,20 @@ export class AuthController {
     },
   })
   @ApiUnprocessableEntityResponse({
-    description: 'The registration identifier failed validation.',
+    description: 'The registration identifier or registration token failed validation.',
     content: errorContent('VALIDATION_ERROR', `${AUTH_PATH}/verification/resend`, {
-      fields: { registrationId: ['registrationId must be a UUID'] },
+      fields: {
+        registrationId: ['registrationId must be a UUID'],
+        registrationToken: [
+          'registrationToken must be longer than or equal to 40 and shorter than or equal to 64 characters',
+        ],
+      },
     }),
   })
   public resendVerification(
     @Body() body: RegistrationIdentifierDto,
   ): Promise<VerificationResendResponseDto> {
-    return this.service.resendVerification(body.registrationId);
+    return this.service.resendVerification(body.registrationId, body.registrationToken);
   }
 
   @Post('verification/confirm')
@@ -205,7 +216,9 @@ export class AuthController {
   @ApiOperation({
     summary: 'Confirm email verification',
     description:
-      'Consumes one valid six-digit verification code and activates the pending account.',
+      'Consumes one valid six-digit verification code of the registration attempt identified by ' +
+      'registrationId and registrationToken, activates the pending account with the name and password ' +
+      'submitted in that attempt, and invalidates every other outstanding attempt for the account.',
   })
   @ApiOkResponse({
     description: 'The email was verified.',
@@ -217,7 +230,9 @@ export class AuthController {
       'application/json': {
         examples: {
           invalidOrExpiredCode: {
-            summary: 'The code is invalid, expired, superseded, or consumed',
+            summary:
+              'The code is invalid, expired, superseded, or consumed; the registration token does not match ' +
+              'a live attempt for registrationId; or the account is no longer pending',
             value: errorExample(
               'INVALID_OR_EXPIRED_VERIFICATION_CODE',
               `${AUTH_PATH}/verification/confirm`,
@@ -239,13 +254,19 @@ export class AuthController {
     content: errorContent('ACCOUNT_SUSPENDED', `${AUTH_PATH}/verification/confirm`),
   })
   @ApiUnprocessableEntityResponse({
-    description: 'The registration identifier or six-digit code failed validation.',
+    description:
+      'The registration identifier, registration token, or six-digit code failed validation.',
     content: errorContent('VALIDATION_ERROR', `${AUTH_PATH}/verification/confirm`, {
-      fields: { code: ['code must match /^\\d{6}$/ regular expression'] },
+      fields: {
+        registrationToken: [
+          'registrationToken must be longer than or equal to 40 and shorter than or equal to 64 characters',
+        ],
+        code: ['code must match /^\\d{6}$/ regular expression'],
+      },
     }),
   })
   public verifyEmail(@Body() body: ConfirmEmailVerificationDto): Promise<MessageResponseDto> {
-    return this.service.verifyEmail(body.registrationId, body.code);
+    return this.service.verifyEmail(body.registrationId, body.registrationToken, body.code);
   }
 
   @Post('login')
@@ -284,7 +305,8 @@ export class AuthController {
     },
   })
   @ApiUnauthorizedResponse({
-    description: 'Credentials are invalid.',
+    description:
+      'Credentials are invalid, or the account is temporarily locked after repeated failures (indistinguishable by design).',
     content: errorContent('INVALID_CREDENTIALS', `${AUTH_PATH}/login`),
   })
   @ApiForbiddenResponse({

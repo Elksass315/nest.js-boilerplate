@@ -84,6 +84,7 @@ export interface AuthConfig {
   tokenIssuer: string;
   tokenAudience: string;
   accessTokenTtlSeconds: number;
+  principalCacheTtlSeconds: number;
   sessionTtlSeconds: number;
   verificationCodeTtlSeconds: number;
   verificationCodeMaxAttempts: number;

@@ -27,7 +27,9 @@ to the public API origin in staging and production, for example `https://api.exa
 to 15 minutes; absolute session lifetime defaults to 14 days. Registration verification codes
 default to 10 minutes and five attempts, reset tokens to 30 minutes, active sessions to five, and
 password lockout to five failed attempts for 15 minutes. `AUTH_VERIFICATION_CODE_TTL_SECONDS` and
-`AUTH_VERIFICATION_CODE_MAX_ATTEMPTS` are bounded independently from two-step policy.
+`AUTH_VERIFICATION_CODE_MAX_ATTEMPTS` are bounded independently from two-step policy. `AUTH_PRINCIPAL_CACHE_TTL_SECONDS`
+(0–300, default 60) bounds how long the access guard reuses a session's resolved principal from
+Redis; `0` disables the cache and restores a database lookup on every authenticated request.
 
 Two-step email codes default to five minutes and five attempts. Enrollment creates ten single-use
 recovery codes by default. `AUTH_TWO_STEP_CODE_TTL_SECONDS`, `AUTH_TWO_STEP_MAX_ATTEMPTS`, and

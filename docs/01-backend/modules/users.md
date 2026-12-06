@@ -28,9 +28,17 @@ command for invitations. That feature cannot access user entities or repositorie
 the sole owner of account lookup and audit persistence.
 The public service also provides a transaction-aware invited-user command that creates an active
 verified account, one fixed role assignment, and its acceptance audit atomically.
-Pending registration creation/revision is serialized by normalized-email advisory lock. A repeated
-pending registration updates only its full name, canonical email, and password hash and records
-`auth.registration.updated`; active and suspended duplicates remain conflicts.
+Pending registration lookup/creation (`findOrCreatePendingUser`) is serialized by normalized-email
+advisory lock. The first registration creates the pending account; a repeated pending registration
+never changes the stored name, email, or password hash and only records
+`auth.registration.updated` for the new attempt. Active and suspended duplicates remain conflicts.
+Auth keeps each attempt's submitted credentials and calls `completePendingRegistration` only after
+that attempt's emailed code is confirmed. It locks the user row and, only while the account is
+still `pending_verification`, applies the attempt's name and password hash, sets the verification
+time, activates the account, increments `authVersion`, and records `auth.email.verified`. It
+returns `false` without writing for a missing or non-pending account and keeps
+`ACCOUNT_SUSPENDED` for a suspended one, so a confirmed attempt can never rewrite an active
+account's credentials.
 
 ## API contracts
 
@@ -49,7 +57,7 @@ from current user/session state before permission checks.
 | POST    | `/users/me/avatar/uploads`           | authenticated owner              | 201     | 400, 401, 412, 413, 415, 503                                     |
 | HEAD    | `/users/me/avatar/uploads/:uploadId` | authenticated owner              | 200     | 400, 401, 403, 404, 410, 412, 503                                |
 | PATCH   | `/users/me/avatar/uploads/:uploadId` | authenticated owner              | 204     | 400, 401, 403, 404, 409, 410, 412, 503                           |
-| DELETE  | `/users/me/avatar/uploads/:uploadId` | authenticated owner              | 204     | 400, 401, 403, 404, 410, 412, 503                                |
+| DELETE  | `/users/me/avatar/uploads/:uploadId` | authenticated owner              | 204     | 400, 401, 403, 404, 409 `RESOURCE_CONFLICT`, 410, 412, 503       |
 | PATCH   | `/users/me/avatar`                   | authenticated                    | 200     | 401, 403, 404, 409, 410, 413, 415, 422, 503                      |
 | DELETE  | `/users/me/avatar`                   | authenticated                    | 204     | 401, 404                                                         |
 | GET     | `/users`                             | `users.read`                     | 200     | 401, 403, 422 `VALIDATION_ERROR`                                 |
@@ -79,10 +87,16 @@ status, email verification time, email two-step flag, `authVersion`, failed-logi
 expiration. The database enforces unique normalized email, allowed statuses, positive auth version,
 and non-negative failure count.
 
+`recordFailedLogin` runs under a row lock. While `lock expiration` is in the future it audits the attempt
+(`locked: true`, `failureSuppressed: true`) without changing the counter or extending the lock; after the lock
+has expired it restarts the counter at one before applying the threshold.
+
 `user_roles` stores UUID assignments with a unique `(user_id, role_id)` pair. Role IDs are opaque to
 this module; foreign keys preserve referential integrity without cross-module entity imports.
 `user_security_audits` stores actor, subject, event, safe metadata, request ID, and correlation ID.
-Updates run in service-owned transactions. Status/role mutations increment `authVersion` so later
+Updates run in service-owned transactions. After a status, role, permission-override, password, or
+two-step change commits, the service invalidates the user's cached principals through
+`PrincipalCacheService`. Status/role mutations increment `authVersion` so later
 token validation can invalidate stale authorization state.
 
 `emailTwoStepEnabled` records voluntary enrollment only. `emailTwoStepRequired` is derived on every

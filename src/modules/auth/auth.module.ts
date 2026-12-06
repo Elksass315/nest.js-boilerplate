@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
-import { PermissionsGuard } from '@/modules/authorization';
+import { AuthorizationModule, PermissionsGuard } from '@/modules/authorization';
 import { UsersModule } from '@/modules/users';
 import { MailModule } from '@/modules/mail';
 
@@ -29,6 +29,7 @@ import { SessionsController } from './sessions.controller';
       AuthTwoStepChallengeEntity,
       AuthRecoveryCodeEntity,
     ]),
+    AuthorizationModule,
     UsersModule,
     MailModule,
   ],

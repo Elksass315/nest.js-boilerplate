@@ -3,7 +3,11 @@ import { Test } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 
 import { RequestContextService } from '@/core/request-context/request-context.service';
-import { AuthorizationService, type RoleDefinition } from '@/modules/authorization';
+import {
+  AuthorizationService,
+  PrincipalCacheService,
+  type RoleDefinition,
+} from '@/modules/authorization';
 import { MailService } from '@/modules/mail';
 
 import { UserEntity } from './entities/user.entity';
@@ -63,8 +67,10 @@ describe(UsersService.name, () => {
     countActiveUsersWithRole: jest.fn(),
     findByIdForUpdate: jest.fn(),
     saveWithAudit: jest.fn(),
+    appendAudit: jest.fn(),
     findSecurityAuditPage: jest.fn(),
   };
+  const principals = { invalidateUser: jest.fn() };
   const authorization = {
     resolveRoles: jest.fn(),
     getRequiredRole: jest.fn(),
@@ -96,6 +102,7 @@ describe(UsersService.name, () => {
         UsersService,
         { provide: UsersRepository, useValue: repository },
         { provide: AuthorizationService, useValue: authorization },
+        { provide: PrincipalCacheService, useValue: principals },
         { provide: MailService, useValue: mail },
         { provide: RequestContextService, useValue: context },
         { provide: getDataSourceToken(), useValue: dataSource },
@@ -226,7 +233,7 @@ describe(UsersService.name, () => {
     repository.findByNormalizedEmail.mockResolvedValue(user);
 
     await expect(
-      service.createOrUpdatePendingUser({
+      service.findOrCreatePendingUser({
         fullName: 'Amina Hassan',
         email: user.email,
         normalizedEmail: user.normalizedEmail,
@@ -235,33 +242,107 @@ describe(UsersService.name, () => {
     ).rejects.toMatchObject({ status: 409 });
   });
 
-  it('updates an existing pending registration under the normalized-email lock', async () => {
+  it('never overwrites a pending account credential on repeated registration', async () => {
     const pending = Object.assign(new UserEntity(), user, {
       status: 'pending_verification' as const,
       emailVerifiedAt: null,
+      passwordHash: '$argon2id$owner',
     });
     repository.findByNormalizedEmail.mockResolvedValue(pending);
-    repository.saveWithAudit.mockImplementation((_manager: unknown, value: UserEntity) =>
-      Promise.resolve(value),
-    );
 
-    const result = await service.createOrUpdatePendingUser({
-      fullName: 'Amina Revised',
+    const result = await service.findOrCreatePendingUser({
+      fullName: 'Attacker Name',
       email: user.email,
       normalizedEmail: user.normalizedEmail,
-      passwordHash: '$argon2id$new',
+      passwordHash: '$argon2id$attacker',
     });
 
     expect(repository.lockRegistrationEmail).toHaveBeenCalledWith(
       expect.anything(),
       user.normalizedEmail,
     );
-    expect(repository.saveWithAudit).toHaveBeenCalledWith(
+    expect(repository.saveWithAudit).not.toHaveBeenCalled();
+    expect(repository.appendAudit).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ fullName: 'Amina Revised', passwordHash: '$argon2id$new' }),
-      expect.objectContaining({ eventType: 'auth.registration.updated' }),
+      expect.objectContaining({ userId: user.id, eventType: 'auth.registration.updated' }),
     );
-    expect(result.fullName).toBe('Amina Revised');
+    expect(pending.passwordHash).toBe('$argon2id$owner');
+    expect(result).toEqual(
+      expect.objectContaining({ fullName: 'Amina Hassan', passwordHash: '$argon2id$owner' }),
+    );
+  });
+
+  it('applies confirmed registration credentials only to a pending account', async () => {
+    const pending = Object.assign(new UserEntity(), user, {
+      status: 'pending_verification' as const,
+      emailVerifiedAt: null,
+      authVersion: 1,
+    });
+    repository.findByIdForUpdate.mockResolvedValue(pending);
+    repository.saveWithAudit.mockImplementation((_manager: unknown, value: UserEntity) =>
+      Promise.resolve(value),
+    );
+    const manager = {} as never;
+
+    await expect(
+      service.completePendingRegistration(
+        user.id,
+        { fullName: 'Amina Confirmed', passwordHash: '$argon2id$confirmed' },
+        manager,
+      ),
+    ).resolves.toBe(true);
+
+    expect(repository.findByIdForUpdate).toHaveBeenCalledWith(manager, user.id);
+    expect(repository.saveWithAudit).toHaveBeenCalledWith(
+      manager,
+      expect.objectContaining({
+        fullName: 'Amina Confirmed',
+        passwordHash: '$argon2id$confirmed',
+        status: 'active',
+        emailVerifiedAt: expect.any(Date),
+        authVersion: 2,
+      }),
+      expect.objectContaining({ eventType: 'auth.email.verified', correlationId: 'correlation-1' }),
+    );
+  });
+
+  it('refuses to apply registration credentials to an account that is no longer pending', async () => {
+    const active = Object.assign(new UserEntity(), user, { passwordHash: '$argon2id$owner' });
+    repository.findByIdForUpdate.mockResolvedValue(active);
+
+    await expect(
+      service.completePendingRegistration(
+        user.id,
+        { fullName: 'Attacker', passwordHash: '$argon2id$attacker' },
+        {} as never,
+      ),
+    ).resolves.toBe(false);
+    expect(repository.saveWithAudit).not.toHaveBeenCalled();
+    expect(active.passwordHash).toBe('$argon2id$owner');
+
+    repository.findByIdForUpdate.mockResolvedValue(null);
+    await expect(
+      service.completePendingRegistration(
+        user.id,
+        { fullName: 'Attacker', passwordHash: '$argon2id$attacker' },
+        {} as never,
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it('keeps suspended accounts suspended when a registration code is confirmed', async () => {
+    repository.findByIdForUpdate.mockResolvedValue(
+      Object.assign(new UserEntity(), user, { status: 'suspended' as const }),
+    );
+
+    await expect(
+      service.completePendingRegistration(
+        user.id,
+        { fullName: 'Attacker', passwordHash: '$argon2id$attacker' },
+        {} as never,
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(repository.saveWithAudit).not.toHaveBeenCalled();
   });
 
   it('creates an active invited user in the caller transaction with correlated audit context', async () => {
@@ -503,6 +584,44 @@ describe(UsersService.name, () => {
     const authenticated = await service.recordSuccessfulLogin(user.id);
     expect(authenticated.failedLoginCount).toBe(0);
     expect(authenticated.lockedUntil).toBeNull();
+  });
+
+  it('does not extend an active lock and audits the attempt as suppressed', async () => {
+    const lockedUntil = new Date(Date.now() + 60_000);
+    const mutable = Object.assign(new UserEntity(), user, { failedLoginCount: 5, lockedUntil });
+    repository.findByIdForUpdate.mockResolvedValue(mutable);
+    repository.saveWithAudit.mockImplementation((_manager: unknown, value: UserEntity) =>
+      Promise.resolve(value),
+    );
+
+    await service.recordFailedLogin(user.id, 5, 900);
+
+    expect(mutable.failedLoginCount).toBe(5);
+    expect(mutable.lockedUntil).toBe(lockedUntil);
+    expect(repository.saveWithAudit).toHaveBeenCalledWith(
+      expect.anything(),
+      mutable,
+      expect.objectContaining({
+        eventType: 'auth.login.failed',
+        metadata: { failedLoginCount: 5, locked: true, failureSuppressed: true },
+      }),
+    );
+  });
+
+  it('starts a fresh failure window after an expired lock', async () => {
+    const mutable = Object.assign(new UserEntity(), user, {
+      failedLoginCount: 5,
+      lockedUntil: new Date(Date.now() - 1_000),
+    });
+    repository.findByIdForUpdate.mockResolvedValue(mutable);
+    repository.saveWithAudit.mockImplementation((_manager: unknown, value: UserEntity) =>
+      Promise.resolve(value),
+    );
+
+    await service.recordFailedLogin(user.id, 5, 900);
+
+    expect(mutable.failedLoginCount).toBe(1);
+    expect(mutable.lockedUntil).toBeNull();
   });
 
   it('changes a password, increments authVersion, and audits the event', async () => {

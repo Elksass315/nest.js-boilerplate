@@ -2,6 +2,8 @@ import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import type { DataSource, EntityManager, Repository } from 'typeorm';
 
+import { PrincipalCacheService } from '@/modules/authorization';
+
 import { AuthRepository } from './auth.repository';
 import { AuthActionTokenEntity } from './entities/auth-action-token.entity';
 import { AuthEmailVerificationCodeEntity } from './entities/auth-email-verification-code.entity';
@@ -20,6 +22,8 @@ describe(AuthRepository.name, () => {
     revokedAt: null,
     revokeReason: null,
   });
+  const invalidateSession = jest.fn();
+  const principals = { invalidateSession } as unknown as PrincipalCacheService;
   const sessions = {
     findOneBy: jest.fn().mockResolvedValue(session),
     findAndCount: jest.fn().mockResolvedValue([[session], 1]),
@@ -89,6 +93,7 @@ describe(AuthRepository.name, () => {
       providers: [
         AuthRepository,
         { provide: getRepositoryToken(AuthSessionEntity), useValue: sessions },
+        { provide: PrincipalCacheService, useValue: principals },
       ],
     }).compile();
     repository = module.get(AuthRepository);
@@ -120,7 +125,7 @@ describe(AuthRepository.name, () => {
     const tokenBefore = new Date('2026-01-01');
     const sessionBefore = new Date('2025-12-01');
     await expect(
-      new AuthRepository(sessions, dataSource).cleanupOperationalData(
+      new AuthRepository(sessions, principals, dataSource).cleanupOperationalData(
         tokenBefore,
         sessionBefore,
         10,
@@ -143,7 +148,11 @@ describe(AuthRepository.name, () => {
       ),
     } as unknown as DataSource;
     await expect(
-      new AuthRepository(sessions, dataSource).cleanupOperationalData(new Date(), new Date(), 1),
+      new AuthRepository(sessions, principals, dataSource).cleanupOperationalData(
+        new Date(),
+        new Date(),
+        1,
+      ),
     ).resolves.toBe(0);
   });
 
@@ -171,6 +180,7 @@ describe(AuthRepository.name, () => {
     await repository.revokeSession(manager, session, 'logout');
     expect(session.revokeReason).toBe('logout');
     expect(refreshStore.update).toHaveBeenCalled();
+    expect(invalidateSession).toHaveBeenCalledWith(session.id);
   });
 
   it('revokes all except an explicitly retained session and enforces LRU limits', async () => {
@@ -203,9 +213,13 @@ describe(AuthRepository.name, () => {
     expect(actionStore.save).toHaveBeenCalledWith(action);
   });
 
-  it('replaces and locks hashed email verification codes', async () => {
+  it('replaces and locks hashed email verification codes per registration attempt', async () => {
+    const registrationTokenHash = 'r'.repeat(64);
     const verification = Object.assign(new AuthEmailVerificationCodeEntity(), {
       userId: session.userId,
+      registrationTokenHash,
+      fullName: 'Amina Hassan',
+      passwordHash: '$argon2id$password',
       codeHash: '$argon2id$code',
       attempts: 0,
       consumedAt: null,
@@ -213,23 +227,54 @@ describe(AuthRepository.name, () => {
     });
     verificationStore.findOne.mockResolvedValue(verification);
 
-    await repository.issueEmailVerificationCode(
-      manager,
-      session.userId,
-      verification.codeHash,
-      session.expiresAt,
-    );
-    await repository.findEmailVerificationCodeForUpdate(manager, session.userId);
+    await repository.issueEmailVerificationCode(manager, {
+      userId: session.userId,
+      registrationTokenHash,
+      fullName: 'Amina Hassan',
+      passwordHash: '$argon2id$password',
+      codeHash: verification.codeHash,
+      expiresAt: session.expiresAt,
+    });
+    await repository.findEmailVerificationCodeForUpdate(manager, registrationTokenHash);
     verification.attempts = 1;
     await repository.saveEmailVerificationCode(manager, verification);
 
-    expect(actionQuery.execute).toHaveBeenCalled();
+    expect(actionQuery.where).toHaveBeenCalledWith(
+      'registration_token_hash = :tokenHash AND consumed_at IS NULL',
+      { tokenHash: registrationTokenHash },
+    );
+    expect(verificationStore.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        registrationTokenHash,
+        passwordHash: '$argon2id$password',
+        attempts: 0,
+        consumedAt: null,
+      }),
+    );
     expect(verificationStore.findOne).toHaveBeenCalledWith(
-      expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
+      expect.objectContaining({
+        where: expect.objectContaining({ registrationTokenHash }),
+        lock: { mode: 'pessimistic_write' },
+      }),
     );
     expect(verificationStore.save).toHaveBeenCalledWith(
       expect.objectContaining({ codeHash: '$argon2id$code', attempts: 1 }),
     );
+  });
+
+  it('finds the latest attempt row and consumes every live code for an account', async () => {
+    await repository.findLatestEmailVerificationCodeForUpdate(manager, 'r'.repeat(64));
+    await repository.consumeEmailVerificationCodesForUser(manager, session.userId);
+
+    expect(verificationStore.findOne).toHaveBeenCalledWith({
+      where: { registrationTokenHash: 'r'.repeat(64) },
+      order: { createdAt: 'DESC' },
+      lock: { mode: 'pessimistic_write' },
+    });
+    expect(actionQuery.where).toHaveBeenCalledWith('user_id = :userId AND consumed_at IS NULL', {
+      userId: session.userId,
+    });
+    expect(actionQuery.execute).toHaveBeenCalled();
   });
 
   it('does not mutate an already revoked session', async () => {
