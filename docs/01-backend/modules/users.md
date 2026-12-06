@@ -48,7 +48,7 @@ from current user/session state before permission checks.
 | POST    | `/users/me/avatar/uploads`           | authenticated owner              | 201     | 400, 401, 412, 413, 415, 503                                     |
 | HEAD    | `/users/me/avatar/uploads/:uploadId` | authenticated owner              | 200     | 400, 401, 403, 404, 410, 412, 503                                |
 | PATCH   | `/users/me/avatar/uploads/:uploadId` | authenticated owner              | 204     | 400, 401, 403, 404, 409, 410, 412, 503                           |
-| DELETE  | `/users/me/avatar/uploads/:uploadId` | authenticated owner              | 204     | 400, 401, 403, 404, 410, 412, 503                                |
+| DELETE  | `/users/me/avatar/uploads/:uploadId` | authenticated owner              | 204     | 400, 401, 403, 404, 409 `RESOURCE_CONFLICT`, 410, 412, 503       |
 | PATCH   | `/users/me/avatar`                   | authenticated                    | 200     | 401, 403, 404, 409, 410, 413, 415, 422, 503                      |
 | DELETE  | `/users/me/avatar`                   | authenticated                    | 204     | 401, 404                                                         |
 | GET     | `/users`                             | `users.read`                     | 200     | 401, 403, 422 `VALIDATION_ERROR`                                 |

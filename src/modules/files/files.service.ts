@@ -96,6 +96,14 @@ export class FilesService {
         if (file.uploadedBy !== context.uploaderId) {
           throw new TusHookError(403, 'FILE_OWNERSHIP_MISMATCH');
         }
+        // A claimed (ready) or already-deleting file is owned by a feature association and
+        // its audited removal path; tus termination is only for unclaimed uploads.
+        if (
+          incoming.method === 'DELETE' &&
+          (file.status === 'ready' || file.status === 'deleting')
+        ) {
+          throw new TusHookError(409, 'RESOURCE_CONFLICT');
+        }
         if (file.expiresAt.getTime() <= Date.now() && file.status !== 'ready') {
           throw new TusHookError(410, 'FILE_UPLOAD_EXPIRED');
         }
@@ -162,7 +170,9 @@ export class FilesService {
       },
     });
     await server.handle(request, response);
-    if (request.method === 'DELETE' && existing) {
+    // tus converts hook and store errors into an error response instead of rejecting,
+    // so only a 204 proves the owner check passed and the upload bytes were removed.
+    if (request.method === 'DELETE' && existing && response.statusCode === 204) {
       await this.repository.removeMetadata(existing.id);
       this.logger.info(
         {
@@ -546,6 +556,7 @@ function messageForTusCode(code: string): string {
     FILE_TOO_LARGE: 'The file exceeds the allowed size',
     FILE_TYPE_NOT_ALLOWED: 'The file type is not allowed',
     FILE_UPLOAD_EXPIRED: 'The file upload has expired',
+    RESOURCE_CONFLICT: 'The request conflicts with the current resource state',
     TUS_VERSION_UNSUPPORTED: 'The tus protocol version is not supported',
     UNAUTHORIZED: 'Authentication is required',
   };
