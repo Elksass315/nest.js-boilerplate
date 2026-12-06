@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { loadCapabilityManifest, validateCapabilityManifest } from './project-capabilities.mjs';
 
@@ -52,7 +53,7 @@ function listTypeScriptFiles(directory) {
   return files;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (pathToFileURL(path.resolve(process.argv[1] ?? '')).href === import.meta.url) {
   try {
     checkCapabilityBoundaries();
     process.stdout.write('Capability boundaries passed\n');

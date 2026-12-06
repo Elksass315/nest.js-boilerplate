@@ -44,12 +44,17 @@ never introduce DDD layers speculatively.
     owning-feature audits.
     Image consumers must compare declared MIME, extension, and decoded format; bound bytes,
     dimensions, and pixels; reject animation; and re-encode without metadata before publication.
-12. After each coding prompt, run `pnpm validate:change`. Formatting, strict lint, type checking,
-    applicable focused tests, and build are mandatory blocking gates. It adds architecture, i18n,
-    docs, tooling, dependency, and Compose checks from the diff and rejects governed changes missing
-    their authoritative documentation companion. Run full `pnpm validate` once before PR/release
-    handoff or for broad and high-risk work. Add relevant e2e, migration, seed, worker, SMTP, or
-    Docker checks when those surfaces changed. Report unavailable external checks precisely.
+12. While iterating, run `pnpm check:fast` (changed-file format, cached lint, incremental type
+    check, related Jest tests). Run `pnpm validate:change` once before each commit or handoff:
+    formatting, strict lint, type checking, and applicable focused tests are mandatory blocking
+    gates, and it adds architecture, i18n, docs, tooling, dependency, and Compose checks from the
+    diff, reporting missing documentation companions first. Run full `pnpm validate` once before a
+    PR for broad, security-sensitive, or dependency changes. Never run full `pnpm validate` or the
+    full e2e suite in the inner loop; run focused e2e files only. Delegated or sub-agents run only
+    `pnpm check:fast -- <their files>`; the orchestrating agent runs `pnpm validate:change` once at
+    the end. Run long commands in the background and wait for completion instead of sleep/poll
+    loops. Add relevant migration, seed, worker, SMTP, or Docker checks when those surfaces changed.
+    Report unavailable external checks precisely.
 
 ## Hard boundaries
 

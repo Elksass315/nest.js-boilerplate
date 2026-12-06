@@ -25,13 +25,74 @@ Image-consumer reviews additionally require byte-bounded decoding, detected-form
 dimension and decoded-pixel limits, animation rejection where unsupported, and safe re-encoding
 before publication. Raw uploads must never become public business assets.
 
-Use `pnpm validate:change` after each coding prompt. Formatting, strict lint, type checking,
-applicable focused tests, and build are mandatory blocking gates. The command derives additional
-checks from the current Git diff and rejects governed code, configuration, API, agent, database,
-container, and delivery changes when their authoritative documentation is absent from the same diff.
-Run full `pnpm validate` before requesting review or cutting a release, and for broad or high-risk
-changes. Diff selection never removes relevant external e2e, migration, seed, worker, SMTP, or Docker
-verification.
+## Validation stages
+
+Use `pnpm check:fast` while iterating. It looks at the files changed since the merge-base with
+`origin/develop` plus staged, unstaged, and untracked work (or only the files passed after `--`). It
+rewrites them with Prettier, lints them with a content-keyed ESLint cache, runs one incremental
+`tsc --noEmit -p tsconfig.json`, and runs `jest --findRelatedTests --bail` with parallel workers. It
+skips the build and the architecture, documentation, and dependency gates. Delegated or sub-agents
+run only `pnpm check:fast -- <their files>`.
+
+Use `pnpm validate:change` once before each commit or handoff; the orchestrating agent runs it once at
+the end of delegated work. It uses the same changed-file set. It first prints every missing
+documentation companion at once, naming each file to edit or create, and stops before any slow gate.
+It then rewrites changed files with Prettier and lists the files it rewrote, lints the changed files,
+type-checks the whole project, runs related Jest tests in parallel (the whole suite when the Jest
+config changes), and runs the architecture, i18n, documentation, tooling, dependency, and Compose
+gates selected from the diff. A change to `package.json`, the lockfile, ESLint, Prettier, or any
+`tsconfig*.json` widens lint and format to the whole repository. When `origin/develop` is missing,
+the command falls back to a local `develop` branch, then to uncommitted work only. Pass `--base <ref>`
+to measure from another branch.
+
+`validate:change` does not run `pnpm typecheck` or `pnpm build`. `tsconfig.build.json` extends
+`tsconfig.json` with the same compiler options and only adds `test` and `**/*.spec.ts` to `exclude`,
+so the `tsconfig.json` program type-checks every file the build compiles. Because `declaration` is
+on, `tsc --noEmit` also reports declaration-emit errors. Both commands still run in CI and in full
+`pnpm validate`. Lint on changed files cannot see a type-aware lint error that a change causes in an
+unchanged file; the whole-repo `lint` in CI catches it.
+
+Run full `pnpm validate` once before a PR for broad, security-sensitive, or dependency changes, and
+before cutting a release. Never run full `pnpm validate` or the full e2e suite in the inner loop; run
+focused e2e files only. Diff selection never removes relevant external e2e, migration, seed, worker,
+SMTP, or Docker verification. Run long commands in the background and wait for them to finish rather
+than using sleep or polling loops.
+
+The pre-push hook runs `pnpm validate:pre-push`: the branch write check plus `check:fast --check`,
+which checks formatting without rewriting files. CI is the mandatory gate for every repository-wide
+check on each pull request to `develop` or `main`:
+
+| Check                                               | check:fast       | validate:change       | Git hooks                   | CI on PR              | Full validate |
+| --------------------------------------------------- | ---------------- | --------------------- | --------------------------- | --------------------- | ------------- |
+| Branch write safety (`branch:write-check`)          | -                | -                     | pre-commit, pre-push        | -                     | -             |
+| Commit message (`commitlint`)                       | -                | -                     | commit-msg                  | -                     | -             |
+| Prettier                                            | changed, rewrite | changed, rewrite      | pre-commit staged; pre-push | whole `format:check`  | whole         |
+| ESLint                                              | changed, cached  | changed, cached       | pre-commit staged; pre-push | whole `lint`          | whole         |
+| Whole-repo Prettier and ESLint after config changes | yes              | yes                   | pre-push                    | yes                   | yes           |
+| `typecheck:all` (`tsconfig.json`)                   | TS/JSON changes  | yes                   | pre-push (TS/JSON changes)  | yes                   | yes           |
+| `typecheck` (`tsconfig.build.json`)                 | via above        | via above             | -                           | yes                   | yes           |
+| Related Jest tests                                  | yes              | yes                   | pre-push                    | via full suite        | -             |
+| Full unit suite and coverage floor (`test:cov`)     | -                | Jest config changes   | -                           | yes                   | yes           |
+| Changed-line coverage (`coverage:changed`)          | -                | -                     | -                           | yes                   | yes           |
+| Tool tests (`test:tools`)                           | -                | tools/agent changes   | -                           | yes                   | yes           |
+| Build (`nest build`)                                | -                | -                     | -                           | yes                   | yes           |
+| Documentation companion files                       | -                | yes, reported first   | -                           | reviewers (this page) | -             |
+| `arch:check`                                        | -                | governed code changes | -                           | yes                   | yes           |
+| `i18n:check`                                        | -                | i18n/error changes    | -                           | yes                   | yes           |
+| `docs:check`                                        | -                | docs/policy changes   | -                           | yes                   | yes           |
+| `runtime-images:check`, `deployment:check`          | -                | -                     | -                           | yes                   | yes           |
+| `readiness:check`                                   | -                | -                     | -                           | yes                   | yes           |
+| `deps:check`, `deps:duplicates:check`               | -                | manifest changes      | -                           | yes                   | yes           |
+| `licenses:check`, `audit:prod`                      | -                | manifest changes      | -                           | yes                   | yes           |
+| Compose models (`docker:config`)                    | -                | Compose changes       | -                           | container job         | -             |
+| OpenAPI generate and lint, migrations, seeds, e2e   | -                | -                     | -                           | yes                   | -             |
+| Secret scan, dependency review, image build + scan  | -                | -                     | -                           | yes                   | -             |
+
+Earlier, the pre-push hook also ran whole-repo format and lint, both type checks, `arch:check`,
+`i18n:check`, `docs:check`, `runtime-images:check`, `deployment:check`, the full unit suite,
+`test:tools`, and the build. Each of these runs in the CI quality job on every pull request.
+`typecheck:all` and `readiness:check` were added to CI for this. Removing them from the hook
+therefore drops nothing before code reaches `develop` or `main`.
 
 Missing or stale documentation blocks merge. Exceptions require an owner, rationale, expiring due
 date, and tracked remediation—not an unchecked promise to update later.

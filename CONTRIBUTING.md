@@ -41,16 +41,27 @@ request/response examples, exact error codes/messages, tests, and module documen
 dependencies must be necessary, actively maintained, compatible with Node 24, license-approved,
 and clean under the repository audit.
 
-Before requesting review, run:
+For broad, security-sensitive, or dependency changes, run the full gate once before requesting
+review:
 
 ```bash
 pnpm validate
 ```
 
-During implementation, run `pnpm validate:change` after each coding prompt. Formatting, strict lint,
-type checking, applicable focused tests, and build are mandatory. The command selects additional
-checks from the diff and rejects governed changes that omit their authoritative documentation files.
-This fast loop does not replace the full pre-review validation above.
+While iterating, run `pnpm check:fast`. It formats the changed files with Prettier, lints them with a
+cached ESLint run, type-checks once with incremental `tsc`, and runs the Jest tests related to the
+changed files in parallel. Before each commit or handoff, run `pnpm validate:change` once.
+Formatting, strict lint, type checking, and applicable focused tests are mandatory. The command
+selects additional checks from the diff against the `origin/develop` merge-base and reports governed
+changes that omit their authoritative documentation files before any slow gate runs. Never run full
+`pnpm validate` or the full e2e suite in the inner loop; run focused e2e files only. Delegated agents
+run only `pnpm check:fast -- <their files>`, and the orchestrating agent runs `pnpm validate:change`
+once at the end. Run long commands in the background and wait for them to finish rather than
+sleeping or polling.
+
+The pre-push hook runs the branch check and `check:fast --check` over the pushed change. The full
+unit suite, tool tests, build, and every repository-wide gate run in CI on each pull request; see
+[the review process](docs/03-dev-process/review-process.md) for where each check runs.
 
 Also run `pnpm test:e2e` with PostgreSQL and Redis for platform changes, and validate both Compose
 models when Docker or deployment files change. CI is authoritative.

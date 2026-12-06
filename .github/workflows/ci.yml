@@ -187,11 +187,13 @@ jobs:
           pnpm format:check
           pnpm lint
           pnpm typecheck
+          pnpm typecheck:all
           pnpm arch:check
           pnpm i18n:check
           pnpm docs:check
           pnpm runtime-images:check
           pnpm deployment:check
+          pnpm readiness:check
           pnpm deps:check
           pnpm deps:duplicates:check
 

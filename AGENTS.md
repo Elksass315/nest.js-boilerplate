@@ -56,14 +56,21 @@ repository-wide rules.
   making a file public. Never trust client metadata or publish raw uploads.
 - Put application policy in `src/core`, Nest/HTTP primitives in `src/common`, proven framework-light
   reuse in `src/shared`, and ambient declarations in `src/types`. Do not create generic buckets.
-- After each coding prompt, run `pnpm validate:change`. Formatting, strict lint, type checking,
-  applicable focused tests, and build are mandatory blocking gates. The command selects architecture,
-  i18n, documentation, tooling, dependency, and Compose gates from the actual diff and fails when a
-  governed code change omits its authoritative documentation companion.
-- Run full `pnpm validate` once before a PR/release handoff and whenever a change is broad, security
-  sensitive, dependency-heavy, or affects shared platform policy. Also run relevant e2e, migration,
-  seed, worker, SMTP, and Docker checks when those surfaces change. Do not rerun unrelated expensive
-  suites after every small prompt.
+- While iterating, run `pnpm check:fast`: it formats changed files, lints them with a cache, runs one
+  incremental type check, and runs Jest tests related to the changed files.
+- Run `pnpm validate:change` once before each commit or handoff. Formatting, strict lint, type
+  checking, and applicable focused tests are mandatory blocking gates. The command selects
+  architecture, i18n, documentation, tooling, dependency, and Compose gates from the diff against the
+  `origin/develop` merge-base and fails first, before any slow gate, when a governed change omits its
+  authoritative documentation companion.
+- Run full `pnpm validate` once before a PR for broad, security-sensitive, or dependency changes, or
+  changes to shared platform policy. Also run relevant e2e, migration, seed, worker, SMTP, and Docker
+  checks when those surfaces change. Never run full `pnpm validate` or the full e2e suite in the inner
+  loop; run only the focused e2e files for the surface you changed. CI on every pull request runs
+  every repository-wide gate (see `docs/03-dev-process/review-process.md`).
+- Delegated or sub-agents run only `pnpm check:fast -- <their files>` on the files they own. The
+  orchestrating agent runs `pnpm validate:change` once at the end.
+- Run long commands in the background and wait for them to finish. Do not use sleep or polling loops.
 
 ## Dependency Policy
 
