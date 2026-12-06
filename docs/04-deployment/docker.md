@@ -19,6 +19,11 @@ The local and CI service baseline is PostgreSQL `18.7-bookworm` and Redis `8.4.9
 pinned to its multi-platform image digest. The Debian-based Redis 8.x images still ship vulnerable
 OpenSSL packages, so the approved image uses Alpine. Compose and CI must retain the same exact references.
 
+The CI scans of these two stock service images read `docker/service-images.trivyignore`. It lists
+only CVEs whose fixed OS packages exist upstream but are not yet in any official image, and every
+entry carries an `exp:` date. When an entry expires the scan fails again: bump the pinned image and
+delete the entry. The runtime image built from `docker/Dockerfile` is scanned without this file.
+
 ```bash
 pnpm docker:config
 pnpm runtime-images:check

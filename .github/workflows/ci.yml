@@ -319,6 +319,7 @@ jobs:
           vuln-type: os
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          trivyignores: docker/service-images.trivyignore
           exit-code: '1'
       - name: Scan Redis service image
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
@@ -329,4 +330,5 @@ jobs:
           vuln-type: os
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          trivyignores: docker/service-images.trivyignore
           exit-code: '1'
