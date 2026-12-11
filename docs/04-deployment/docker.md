@@ -68,9 +68,7 @@ the approved native `argon2` and `sharp` packages. CI must build and scan the ru
 Sharp/libvips binary matches the pinned Node 24 Debian runtime.
 The runtime stage applies available Debian security updates (`apt-get upgrade`, apt lists removed) on
 top of the digest-pinned Node base so fixable HIGH/CRITICAL OS-package findings do not block the
-Trivy gate between base-image digest bumps. CI and the publish workflow pass the build date as
-`SECURITY_UPDATES_DATE`, which rebuilds that layer once a day; without it the build cache would keep
-serving the packages from the first build. Local builds leave the argument unset and stay cached.
+Trivy gate between base-image digest bumps.
 
 Redis uses append-only persistence and `noeviction`. BullMQ must never run against an eviction
 policy because evicted queue keys can corrupt job state. Capacity alerts and scaling must address

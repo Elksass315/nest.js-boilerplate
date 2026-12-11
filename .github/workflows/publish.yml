@@ -67,10 +67,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Resolve the security updates date
-        id: security-updates
-        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
-
       - name: Build and publish once
         id: build
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a
@@ -80,8 +76,6 @@ jobs:
           target: runtime
           push: true
           tags: ${{ steps.image.outputs.tags }}
-          build-args: |
-            SECURITY_UPDATES_DATE=${{ steps.security-updates.outputs.date }}
           provenance: mode=max
           sbom: true
           cache-from: type=gha
