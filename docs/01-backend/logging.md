@@ -25,6 +25,12 @@ removes request bodies, cookies, query strings, sensitive headers, email, userna
 request and correlation IDs are retained as tags. Structured application logging remains the local
 source of operational detail and follows the same secret-redaction policy.
 
+Every worker entrypoint (`mail-worker`, `file-worker`, `outbox-worker`, `maintenance-worker`) creates
+its application context through `createWorkerContext` (`src/core/worker/worker-bootstrap.ts`). It
+buffers Nest logs only until the same pino logger the API uses is installed with `useLogger`, then
+flushes them, so worker events such as outbox deferrals and heartbeat warnings reach stdout. A new
+worker entrypoint must use this helper instead of calling `NestFactory` directly.
+
 API bootstrap emits an `API listening` event with the bind host, port, and local health-check URLs.
 Bootstrap failures emit `API failed to start` with the safe error type, message, error code, syscall,
 address, and port when provided. For example, an `EADDRINUSE` failure identifies the occupied port
