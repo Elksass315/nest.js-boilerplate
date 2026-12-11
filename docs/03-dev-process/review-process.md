@@ -94,6 +94,12 @@ Earlier, the pre-push hook also ran whole-repo format and lint, both type checks
 `typecheck:all` and `readiness:check` were added to CI for this. Removing them from the hook
 therefore drops nothing before code reaches `develop` or `main`.
 
+Tools and tool tests that create or modify a fixture repository (temporary `git init`, `git config`,
+`git commit`) must go through `tools/git-env.mjs`. Git exports `GIT_DIR`, `GIT_WORK_TREE`, and
+`GIT_INDEX_FILE` to hooks, and a fixture command that inherits them writes into the real repository
+(for example `core.bare` or `user.name`). The helper strips every `GIT_*` variable and requires an
+explicit `cwd`; `tools/git-env.test.mjs` guards this with a decoy repository.
+
 Missing or stale documentation blocks merge. Exceptions require an owner, rationale, expiring due
 date, and tracked remediation—not an unchecked promise to update later.
 
