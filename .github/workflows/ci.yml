@@ -291,6 +291,9 @@ jobs:
           APP_IMAGE=ghcr.io/example/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
             APP_ENV_FILE=.env \
             docker compose --env-file .env -f compose.yaml -f compose.deploy.yaml config --quiet
+      - name: Resolve the security updates date
+        id: security-updates
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - name: Build runtime image
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a
         with:
@@ -300,6 +303,8 @@ jobs:
           load: true
           push: false
           tags: nestjs-saas:test
+          build-args: |
+            SECURITY_UPDATES_DATE=${{ steps.security-updates.outputs.date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Scan runtime image
