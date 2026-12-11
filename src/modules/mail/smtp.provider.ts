@@ -24,6 +24,7 @@ export class SmtpProvider {
       host: config.getOrThrow('mail.smtpHost', { infer: true }),
       port: config.getOrThrow('mail.smtpPort', { infer: true }),
       secure: config.getOrThrow('mail.smtpSecure', { infer: true }),
+      requireTLS: config.getOrThrow('mail.smtpRequireTls', { infer: true }),
       ...(username.length > 0 ? { auth: { user: username, pass: password } } : {}),
       pool: true,
       maxConnections: 5,
