@@ -266,17 +266,6 @@ export class FilesService {
     }
   }
 
-  public async discardPrepared(prepared: PreparedFileContent): Promise<void> {
-    try {
-      await this.providers.resolve(prepared.provider).delete(prepared.storageKey);
-    } catch (error) {
-      this.logger.error(
-        { fileId: prepared.fileId, provider: prepared.provider, errorType: errorName(error) },
-        'Unclaimed processed file cleanup failed',
-      );
-    }
-  }
-
   public async claimPrepared(transaction: FileClaimTransaction): Promise<PublicFileDescriptor> {
     const file = await this.repository.findByIdForUpdate(
       transaction.manager,
