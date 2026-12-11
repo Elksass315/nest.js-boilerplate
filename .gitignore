@@ -17,3 +17,4 @@ coverage/
 Thumbs.db
 .codex-log/
 graphify-out/
+.husky/local/
