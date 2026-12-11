@@ -1,14 +1,11 @@
 import '../../instrument';
 
-import { NestFactory } from '@nestjs/core';
+import { createWorkerContext } from '@/core/worker/worker-bootstrap';
 
 import { OutboxWorkerModule } from './outbox-worker.module';
 
 async function bootstrap(): Promise<void> {
-  const context = await NestFactory.createApplicationContext(OutboxWorkerModule, {
-    bufferLogs: true,
-  });
-  context.enableShutdownHooks(['SIGINT', 'SIGTERM']);
+  await createWorkerContext(OutboxWorkerModule);
 }
 
 void bootstrap().catch(() => {

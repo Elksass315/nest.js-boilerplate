@@ -1,14 +1,11 @@
 import '../../instrument';
 
-import { NestFactory } from '@nestjs/core';
+import { createWorkerContext } from '@/core/worker/worker-bootstrap';
 
 import { MaintenanceWorkerModule } from './maintenance-worker.module';
 
 async function bootstrap(): Promise<void> {
-  const context = await NestFactory.createApplicationContext(MaintenanceWorkerModule, {
-    bufferLogs: true,
-  });
-  context.enableShutdownHooks(['SIGINT', 'SIGTERM']);
+  await createWorkerContext(MaintenanceWorkerModule);
 }
 
 void bootstrap().catch(() => {
