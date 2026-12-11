@@ -47,6 +47,9 @@ dimensions, and excessive decoded pixels are rejected. Sanitization re-encodes w
 Upload termination (`DELETE /users/me/avatar/uploads/:uploadId`) only cancels the caller's
 unattached upload; another user's upload is left intact (403), and an attached or deleting file
 returns `409 RESOURCE_CONFLICT` so avatar removal always goes through `DELETE /users/me/avatar`.
+`PATCH /users/me/avatar` is safe to double-submit: concurrent, duplicate, or retried requests for the
+same file share one processed object, and a losing or failed request never deletes it; only expired
+upload cleanup removes an object that no claim ever referenced.
 Unit tests cover dependency resolution, public-boundary imports, association uniqueness, and the
 existing upload controller contract. Migration tests cover backfill, foreign keys, and rollback.
 

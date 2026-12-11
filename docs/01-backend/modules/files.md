@@ -59,7 +59,10 @@ claim/deletion operations, and batched public descriptors. Consumers never recei
 instance. Processed content is written to a deterministic server-generated `ready/<file-id>` key
 before a transaction. This lets expired-upload cleanup recover a processed object left behind by
 an interruption before the database claim. The key remains immutable after a successful claim
-locks and switches the file row. The previous raw provider/key remains in pending-cleanup fields so
+locks and switches the file row. Because every request for one file shares that key, a consumer
+never deletes a prepared object itself (there is no discard operation): a duplicate, retried, or
+failed claim could otherwise remove the bytes a committed claim already references. An unclaimed
+object is removed by expired-upload cleanup. The previous raw provider/key remains in pending-cleanup fields so
 the worker can remove it after commit and recover a failed enqueue through the sweeper.
 
 ## Data and migrations
