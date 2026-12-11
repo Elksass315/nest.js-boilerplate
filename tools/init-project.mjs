@@ -1,9 +1,10 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
 
+import { execIsolatedGit, isolatedSpawnOptions } from './git-env.mjs';
 import { loadCapabilityManifest, resolveCapabilities } from './project-capabilities.mjs';
 import { renderCapabilityContributions } from './render-capabilities.mjs';
 
@@ -51,8 +52,7 @@ export function assertUntouchedTemplate(root) {
   if (existsSync(path.join(root, OUTPUT_MARKER))) {
     throw new Error('This project has already been initialized (.company-template.json exists)');
   }
-  const status = execFileSync('git', ['status', '--porcelain'], {
-    cwd: root,
+  const status = execIsolatedGit(['status', '--porcelain'], root, {
     encoding: 'utf8',
   }).trim();
   if (status) throw new Error('Initialization requires a clean git worktree');
@@ -247,22 +247,15 @@ function renameTemplateIdentities(root, config) {
 }
 
 function ensureInitializationBranch(root, dryRun) {
-  const branch = execFileSync('git', ['branch', '--show-current'], {
-    cwd: root,
+  const branch = execIsolatedGit(['branch', '--show-current'], root, {
     encoding: 'utf8',
   }).trim();
   if (!PROTECTED_BRANCHES.has(branch) || dryRun) return branch;
-  const existing = execFileSync('git', ['branch', '--list', 'chore/initialize-project'], {
-    cwd: root,
+  const existing = execIsolatedGit(['branch', '--list', 'chore/initialize-project'], root, {
     encoding: 'utf8',
   }).trim();
-  if (existing)
-    execFileSync('git', ['switch', 'chore/initialize-project'], { cwd: root, stdio: 'inherit' });
-  else
-    execFileSync('git', ['switch', '-c', 'chore/initialize-project'], {
-      cwd: root,
-      stdio: 'inherit',
-    });
+  if (existing) execIsolatedGit(['switch', 'chore/initialize-project'], root, { stdio: 'inherit' });
+  else execIsolatedGit(['switch', '-c', 'chore/initialize-project'], root, { stdio: 'inherit' });
   return 'chore/initialize-project';
 }
 
@@ -313,11 +306,11 @@ function runValidation(root) {
     [COREPACK_COMMAND, ['pnpm', 'docker:config']],
   ];
   for (const [command, args] of commands) {
-    const result = spawnSync(command, args, {
-      cwd: root,
-      stdio: 'inherit',
-      shell: process.platform === 'win32',
-    });
+    const result = spawnSync(
+      command,
+      args,
+      isolatedSpawnOptions(root, { stdio: 'inherit', shell: process.platform === 'win32' }),
+    );
     if (result.status !== 0)
       throw new Error(`Initializer validation failed: ${command} ${args.join(' ')}`);
   }
@@ -346,11 +339,10 @@ export async function initializeProject(options) {
         '--lockfile-only',
         '--offline',
       ],
-      {
-        cwd: options.root,
+      isolatedSpawnOptions(options.root, {
         stdio: 'inherit',
         shell: process.platform === 'win32',
-      },
+      }),
     );
     if (lockfile.status !== 0) throw new Error('Failed to render the capability-specific lockfile');
   }

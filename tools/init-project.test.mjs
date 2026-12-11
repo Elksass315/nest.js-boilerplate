@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 
 import {
@@ -10,6 +9,7 @@ import {
   initializeProject,
   normalizeProjectConfig,
 } from './init-project.mjs';
+import { execIsolatedGit } from './git-env.mjs';
 
 const rootRepository = path.resolve('.');
 
@@ -52,7 +52,7 @@ test('requires the source marker, a clean worktree, and refuses a second initial
   try {
     assert.throws(() => assertUntouchedTemplate(root), /marker is missing/);
     writeFileSync(path.join(root, '.company-template-source.json'), '{}');
-    execFileSync('git', ['init', '--initial-branch=feature/init-fixture'], { cwd: root });
+    execIsolatedGit(['init', '--initial-branch=feature/init-fixture'], root);
     writeFileSync(path.join(root, 'dirty.txt'), 'uncommitted');
     assert.throws(() => assertUntouchedTemplate(root), /clean git worktree/);
   } finally {
@@ -72,11 +72,11 @@ test('dry-run resolves capabilities without writing project metadata', async () 
       path.join(root, '.company-template-source.json'),
     );
     const configFile = writeConfig(root);
-    execFileSync('git', ['init', '--initial-branch=feature/init-fixture'], { cwd: root });
-    execFileSync('git', ['config', 'user.email', 'fixture@example.test'], { cwd: root });
-    execFileSync('git', ['config', 'user.name', 'Fixture'], { cwd: root });
-    execFileSync('git', ['add', '.'], { cwd: root });
-    execFileSync('git', ['commit', '-m', 'fixture'], { cwd: root, stdio: 'ignore' });
+    execIsolatedGit(['init', '--initial-branch=feature/init-fixture'], root);
+    execIsolatedGit(['config', 'user.email', 'fixture@example.test'], root);
+    execIsolatedGit(['config', 'user.name', 'Fixture'], root);
+    execIsolatedGit(['add', '.'], root);
+    execIsolatedGit(['commit', '-m', 'fixture'], root, { stdio: 'ignore' });
     const result = await initializeProject({
       root,
       dryRun: true,
