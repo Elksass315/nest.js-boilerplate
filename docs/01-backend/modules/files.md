@@ -97,7 +97,8 @@ The file worker registers the `files` BullMQ queue in its consumer module, then 
 `file.delete` and `file.migration-source-delete` requests from the
 transactional outbox relay. File state transitions and their cleanup messages are committed in the
 same PostgreSQL transaction; the outbox UUID becomes the BullMQ job ID, so relay retries are
-idempotent. The worker uses bounded retries, idempotent physical deletion, a 15-minute sweeper,
+idempotent. The outbox relay adds cleanup jobs with `attempts = FILES_MAX_RETRIES` (total executions, default 5)
+and exponential backoff from `FILES_RETRY_DELAY_MS` (default 30000). The worker uses idempotent physical deletion, a 15-minute sweeper,
 and a PostgreSQL advisory lock. Logs contain file IDs, providers, safe error types, request IDs, and
 correlation IDs—never filenames, paths, object bodies, tokens, or personal data.
 

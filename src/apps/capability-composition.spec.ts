@@ -49,6 +49,13 @@ describe('generated capability composition', () => {
       providers: [
         ...CAPABILITY_OUTBOX_PROVIDERS,
         { provide: getQueueToken(OUTBOX_FILE_QUEUE), useValue: queue },
+        {
+          provide: ConfigService,
+          useValue: {
+            getOrThrow: (key: string): number | undefined =>
+              ({ 'files.maxRetries': 4, 'files.retryDelayMs': 15_000 })[key],
+          },
+        },
       ],
     }).compile();
 
@@ -64,7 +71,11 @@ describe('generated capability composition', () => {
     expect(queue.add).toHaveBeenCalledWith(
       'files.physical-delete',
       { key: 'file-key' },
-      expect.objectContaining({ jobId: 'message-id' }),
+      expect.objectContaining({
+        jobId: 'message-id',
+        attempts: 4,
+        backoff: { type: 'exponential', delay: 15_000 },
+      }),
     );
     await publisher.close();
     expect(queue.close).toHaveBeenCalled();

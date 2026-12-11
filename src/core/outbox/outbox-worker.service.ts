@@ -1,11 +1,17 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Optional } from '@nestjs/common';
 import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
 
 import { OutboxMessageEntity } from './outbox.entity';
 import { OutboxRepository } from './outbox.repository';
-import { OUTBOX_MAIL_QUEUE, OUTBOX_QUEUE } from './outbox.types';
+import {
+  OUTBOX_MAIL_QUEUE,
+  OUTBOX_QUEUE,
+  queueRetryOptions,
+  type QueueRetryOptions,
+} from './outbox.types';
 import {
   OUTBOX_CAPABILITY_PUBLISHER,
   type OutboxCapabilityPublisher,
@@ -14,6 +20,7 @@ import { Inject } from '@nestjs/common';
 import { WorkerHeartbeatService } from '../worker/worker-heartbeat.service';
 import { OperationalMetricsService } from '@/observability/operational-metrics';
 import { withTelemetrySpan } from '@/observability/telemetry';
+import type { AppConfiguration } from '@/config/configuration.types';
 
 @Injectable()
 export class OutboxWorkerService implements OnModuleInit, OnApplicationShutdown {
@@ -26,6 +33,7 @@ export class OutboxWorkerService implements OnModuleInit, OnApplicationShutdown 
     @InjectQueue(OUTBOX_QUEUE) private readonly queue: Queue,
     @InjectQueue(OUTBOX_MAIL_QUEUE) private readonly mailQueue: Queue,
     private readonly heartbeat: WorkerHeartbeatService,
+    private readonly config: ConfigService<AppConfiguration, true>,
     @Optional() private readonly metrics?: OperationalMetricsService,
     @Optional()
     @Inject(OUTBOX_CAPABILITY_PUBLISHER)
@@ -68,6 +76,7 @@ export class OutboxWorkerService implements OnModuleInit, OnApplicationShutdown 
           return;
         }
         let destination = this.queue;
+        let retry: Partial<QueueRetryOptions> = {};
         let name: string = record.topic;
         let data: object = {
           messageId: record.id,
@@ -81,9 +90,14 @@ export class OutboxWorkerService implements OnModuleInit, OnApplicationShutdown 
             destination = this.mailQueue;
             name = 'send-mail';
             data = record.payload;
+            retry = queueRetryOptions(
+              this.config.getOrThrow('mail.maxRetries', { infer: true }),
+              this.config.getOrThrow('mail.retryDelayMs', { infer: true }),
+            );
             break;
         }
         await destination.add(name, data, {
+          ...retry,
           jobId: record.id,
           removeOnComplete: { age: 86_400 },
           removeOnFail: { age: 604_800 },
