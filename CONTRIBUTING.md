@@ -32,6 +32,15 @@ Allowed types are `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refact
 `test`. Breaking changes use `!` or a `BREAKING CHANGE:` footer. Semantic Release creates the tag
 and GitHub Release from commits reaching `main`; this private application is never published to npm.
 
+## Optional local git hooks
+
+The tracked `post-commit`, `post-checkout`, `post-merge`, and `post-rewrite` hooks only run a script
+from the git-ignored `.husky/local/` directory when it exists. They contain no tool or machine paths.
+Personal tooling such as graphify is therefore opt-in: after running `graphify hook install` in a
+scratch copy (or writing your own), save its script as `.husky/local/<hook-name>` (for example
+`.husky/local/post-commit`) in your clone. Never commit the contents of `.husky/local/`, and never
+edit the tracked hook files to add tool-specific or absolute paths.
+
 ## Pull requests
 
 Explain the outcome, compatibility, operational risk, migration/rollback behavior, and verification.
