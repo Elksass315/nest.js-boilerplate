@@ -1,0 +1,15 @@
+# Temporary, expiring exceptions for the stock PostgreSQL and Redis service images only.
+# The fixed OS packages exist upstream, but no official image had been rebuilt with them on
+# 2026-12-06. The runtime image built from docker/Dockerfile is scanned WITHOUT this file.
+# When an entry expires the scan fails again: bump the pinned image, then delete the entry.
+
+# postgres:18.7-bookworm - linux-pam, zstd, zlib (Debian bookworm)
+CVE-2025-6020 exp:2027-01-06
+CVE-2026-124851 exp:2027-01-06
+CVE-2026-85091 exp:2027-01-06
+# added 2026-12-11 - util-linux, glibc (Debian bookworm), still no rebuilt official image
+CVE-2026-53613 exp:2027-01-06
+CVE-2026-136270 exp:2027-01-06
+
+# redis:8.4.9-alpine - busybox (Alpine)
+CVE-2026-140044 exp:2027-01-06

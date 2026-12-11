@@ -1,16 +1,12 @@
 import '../../instrument';
 
-import { NestFactory } from '@nestjs/core';
-
 import { captureStartupFailure } from '@/core/error-reporting/error-reporter';
+import { createWorkerContext } from '@/core/worker/worker-bootstrap';
 
 import { MailWorkerModule } from './mail-worker.module';
 
 async function bootstrap(): Promise<void> {
-  const context = await NestFactory.createApplicationContext(MailWorkerModule, {
-    bufferLogs: true,
-  });
-  context.enableShutdownHooks(['SIGINT', 'SIGTERM']);
+  await createWorkerContext(MailWorkerModule);
 }
 
 void bootstrap().catch(async (error: unknown) => {

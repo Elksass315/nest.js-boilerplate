@@ -72,7 +72,9 @@ describe(AuthService.name, () => {
     deleteRecoveryCodes: jest.fn(),
     issueEmailVerificationCode: jest.fn(),
     findEmailVerificationCodeForUpdate: jest.fn(),
+    findLatestEmailVerificationCodeForUpdate: jest.fn(),
     saveEmailVerificationCode: jest.fn(),
+    consumeEmailVerificationCodesForUser: jest.fn(),
     cleanupOperationalData: jest.fn(),
   };
   const crypto = {
@@ -88,10 +90,10 @@ describe(AuthService.name, () => {
     recoveryCodes: jest.fn(),
   };
   const users = {
-    createOrUpdatePendingUser: jest.fn(),
+    findOrCreatePendingUser: jest.fn(),
     findForAuthentication: jest.fn(),
     findByIdForAuthentication: jest.fn(),
-    verifyEmail: jest.fn(),
+    completePendingRegistration: jest.fn(),
     recordFailedLogin: jest.fn(),
     recordSuccessfulLogin: jest.fn(),
     changePassword: jest.fn(),
@@ -152,7 +154,7 @@ describe(AuthService.name, () => {
     crypto.verifySecret.mockResolvedValue(true);
     crypto.numericCode.mockReturnValue('482913');
     crypto.recoveryCodes.mockReturnValue(['7F3A-91BC-2D44-8E10']);
-    users.createOrUpdatePendingUser.mockResolvedValue(user);
+    users.findOrCreatePendingUser.mockResolvedValue(user);
     users.recordSuccessfulLogin.mockResolvedValue(user);
     users.findByIdForAuthentication.mockResolvedValue(user);
     users.getSelf.mockResolvedValue({
@@ -181,25 +183,46 @@ describe(AuthService.name, () => {
 
   afterEach(() => jest.clearAllMocks());
 
+  const registrationToken = 'r'.repeat(43);
+  const attemptRow = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    userId: user.id,
+    registrationTokenHash: 'h'.repeat(64),
+    fullName: 'Amina Hassan',
+    passwordHash: '$argon2id$hashed',
+    codeHash: '$argon2id$secret',
+    attempts: 0,
+    consumedAt: null,
+    expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+    ...overrides,
+  });
+
   it('registers a normalized pending user and queues branded verification mail', async () => {
     const result = await service.register(' Amina Hassan ', ' AMINA@Example.com ', 'long-password');
 
-    expect(users.createOrUpdatePendingUser).toHaveBeenCalledWith(
+    expect(users.findOrCreatePendingUser).toHaveBeenCalledWith(
       expect.objectContaining({ email: 'amina@example.com', normalizedEmail: 'amina@example.com' }),
       expect.anything(),
     );
-    expect(repository.issueEmailVerificationCode).toHaveBeenCalledWith(
-      expect.anything(),
-      user.id,
-      '$argon2id$secret',
-      expect.any(Date),
-    );
+    expect(repository.issueEmailVerificationCode).toHaveBeenCalledWith(expect.anything(), {
+      userId: user.id,
+      registrationTokenHash: 'h'.repeat(64),
+      fullName: 'Amina Hassan',
+      passwordHash: '$argon2id$hashed',
+      codeHash: '$argon2id$secret',
+      expiresAt: expect.any(Date),
+    });
     expect(mail.sendEmailVerification).toHaveBeenCalledWith(
-      expect.objectContaining({ email: user.email, code: '482913', expiresInSeconds: 600 }),
+      expect.objectContaining({
+        email: user.email,
+        fullName: 'Amina Hassan',
+        code: '482913',
+        expiresInSeconds: 600,
+      }),
       expect.anything(),
     );
     expect(result).toEqual({
       registrationId: user.id,
+      registrationToken,
       verificationExpiresIn: 600,
       message: 'Registration accepted; enter the code sent to your email',
     });
@@ -212,7 +235,7 @@ describe(AuthService.name, () => {
 
   it('keeps verification resend enumeration-safe', async () => {
     users.findByIdForAuthentication.mockResolvedValue(null);
-    await expect(service.resendVerification(user.id)).resolves.toEqual({
+    await expect(service.resendVerification(user.id, registrationToken)).resolves.toEqual({
       verificationExpiresIn: 600,
       message: 'If the registration is eligible, a verification code will be sent',
     });
@@ -225,65 +248,137 @@ describe(AuthService.name, () => {
       status: 'pending_verification',
       emailVerifiedAt: null,
     });
-
-    await service.resendVerification(user.id);
-
-    expect(repository.issueEmailVerificationCode).toHaveBeenCalledWith(
-      expect.anything(),
-      user.id,
-      '$argon2id$secret',
-      expect.any(Date),
+    repository.findLatestEmailVerificationCodeForUpdate.mockResolvedValue(
+      attemptRow({ consumedAt: new Date('2026-08-12T10:00:00.000Z'), attempts: 5 }),
     );
+
+    await service.resendVerification(user.id, registrationToken);
+
+    expect(crypto.hashToken).toHaveBeenCalledWith(registrationToken);
+    expect(repository.findLatestEmailVerificationCodeForUpdate).toHaveBeenCalledWith(
+      expect.anything(),
+      'h'.repeat(64),
+    );
+    expect(repository.issueEmailVerificationCode).toHaveBeenCalledWith(expect.anything(), {
+      userId: user.id,
+      registrationTokenHash: 'h'.repeat(64),
+      fullName: 'Amina Hassan',
+      passwordHash: '$argon2id$hashed',
+      codeHash: '$argon2id$secret',
+      expiresAt: expect.any(Date),
+    });
     expect(mail.sendEmailVerification).toHaveBeenCalledWith(
       expect.objectContaining({ email: user.email, code: '482913' }),
       expect.anything(),
     );
   });
 
-  it('consumes a valid verification code and activates the account atomically', async () => {
-    const verification = {
-      userId: user.id,
-      codeHash: '$argon2id$secret',
-      attempts: 0,
-      consumedAt: null,
-      expiresAt: new Date('2099-01-01T00:00:00.000Z'),
-    };
-    repository.findEmailVerificationCodeForUpdate.mockResolvedValue(verification);
+  it('sends nothing on resend when the token belongs to no attempt of the account', async () => {
+    users.findByIdForAuthentication.mockResolvedValue({
+      ...user,
+      status: 'pending_verification',
+      emailVerifiedAt: null,
+    });
+    repository.findLatestEmailVerificationCodeForUpdate.mockResolvedValueOnce(null);
+    await service.resendVerification(user.id, registrationToken);
+    repository.findLatestEmailVerificationCodeForUpdate.mockResolvedValueOnce(
+      attemptRow({ userId: '5d2b3c1a-8e4f-4b6a-9c7d-1e2f3a4b5c6d' }),
+    );
+    await service.resendVerification(user.id, registrationToken);
+    repository.findLatestEmailVerificationCodeForUpdate.mockResolvedValueOnce(
+      attemptRow({ registrationTokenHash: null, fullName: null, passwordHash: null }),
+    );
+    await expect(service.resendVerification(user.id, registrationToken)).resolves.toEqual({
+      verificationExpiresIn: 600,
+      message: 'If the registration is eligible, a verification code will be sent',
+    });
 
-    await expect(service.verifyEmail(user.id, '482913')).resolves.toEqual({
+    expect(repository.issueEmailVerificationCode).not.toHaveBeenCalled();
+    expect(mail.sendEmailVerification).not.toHaveBeenCalled();
+  });
+
+  it('consumes a valid verification code and activates the account atomically', async () => {
+    repository.findEmailVerificationCodeForUpdate.mockResolvedValue(attemptRow());
+    users.completePendingRegistration.mockResolvedValue(true);
+
+    await expect(service.verifyEmail(user.id, registrationToken, '482913')).resolves.toEqual({
       message: 'Email address verified',
     });
-    expect(users.verifyEmail).toHaveBeenCalledWith(user.id, expect.anything());
+    expect(repository.findEmailVerificationCodeForUpdate).toHaveBeenCalledWith(
+      expect.anything(),
+      'h'.repeat(64),
+    );
+    expect(users.completePendingRegistration).toHaveBeenCalledWith(
+      user.id,
+      { fullName: 'Amina Hassan', passwordHash: '$argon2id$hashed' },
+      expect.anything(),
+    );
     expect(repository.saveEmailVerificationCode).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ consumedAt: expect.any(Date) }),
     );
+    expect(repository.consumeEmailVerificationCodesForUser).toHaveBeenCalledWith(
+      expect.anything(),
+      user.id,
+    );
+  });
+
+  it('rejects a correct code once the account is no longer pending', async () => {
+    const verification = attemptRow();
+    repository.findEmailVerificationCodeForUpdate.mockResolvedValue(verification);
+    users.completePendingRegistration.mockResolvedValue(false);
+
+    await expectErrorCode(
+      service.verifyEmail(user.id, registrationToken, '482913'),
+      'INVALID_OR_EXPIRED_VERIFICATION_CODE',
+    );
+    expect(verification['consumedAt']).toBeInstanceOf(Date);
+    expect(repository.consumeEmailVerificationCodesForUser).not.toHaveBeenCalled();
+  });
+
+  it('rejects legacy codes that are not bound to a registration attempt', async () => {
+    repository.findEmailVerificationCodeForUpdate.mockResolvedValue(
+      attemptRow({ registrationTokenHash: null, fullName: null, passwordHash: null }),
+    );
+
+    await expectErrorCode(
+      service.verifyEmail(user.id, registrationToken, '482913'),
+      'INVALID_OR_EXPIRED_VERIFICATION_CODE',
+    );
+    expect(crypto.verifySecret).not.toHaveBeenCalled();
+    expect(users.completePendingRegistration).not.toHaveBeenCalled();
   });
 
   it('persists failed verification attempts and invalidates the fifth failure', async () => {
-    const verification = {
-      userId: user.id,
-      codeHash: '$argon2id$secret',
-      attempts: 4,
-      consumedAt: null,
-      expiresAt: new Date('2099-01-01T00:00:00.000Z'),
-    };
+    const verification = attemptRow({ attempts: 4 });
     repository.findEmailVerificationCodeForUpdate.mockResolvedValue(verification);
     crypto.verifySecret.mockResolvedValue(false);
 
-    await expectErrorCode(service.verifyEmail(user.id, '000000'), 'VERIFICATION_ATTEMPTS_EXCEEDED');
+    await expectErrorCode(
+      service.verifyEmail(user.id, registrationToken, '000000'),
+      'VERIFICATION_ATTEMPTS_EXCEEDED',
+    );
     expect(verification).toEqual(
       expect.objectContaining({ attempts: 5, consumedAt: expect.any(Date) }),
     );
     expect(repository.saveEmailVerificationCode).toHaveBeenCalled();
+    expect(users.completePendingRegistration).not.toHaveBeenCalled();
   });
 
   it('rejects unknown or expired verification codes', async () => {
     repository.findEmailVerificationCodeForUpdate.mockResolvedValue(null);
     await expectErrorCode(
-      service.verifyEmail(user.id, '482913'),
+      service.verifyEmail(user.id, registrationToken, '482913'),
       'INVALID_OR_EXPIRED_VERIFICATION_CODE',
     );
+    repository.findEmailVerificationCodeForUpdate.mockResolvedValue(
+      attemptRow({ expiresAt: new Date('2020-01-01T00:00:00.000Z') }),
+    );
+    await expectErrorCode(
+      service.verifyEmail(user.id, registrationToken, '482913'),
+      'INVALID_OR_EXPIRED_VERIFICATION_CODE',
+    );
+    expect(users.completePendingRegistration).not.toHaveBeenCalled();
   });
 
   it('creates a rotating session after successful login', async () => {
@@ -500,13 +595,28 @@ describe(AuthService.name, () => {
 
     await expectErrorCode(service.login(user.email, 'wrong'), 'INVALID_CREDENTIALS');
 
-    expect(users.recordFailedLogin).not.toHaveBeenCalled();
+    expect(users.recordFailedLogin).toHaveBeenCalledWith(user.id, 5, 900);
   });
 
-  it('allows valid credentials to clear failure suppression', async () => {
+  it('rejects a correct password while the account is locked and audits the attempt', async () => {
     users.findForAuthentication.mockResolvedValue({
       ...user,
       lockedUntil: new Date(Date.now() + 60_000),
+    });
+    crypto.verifyPassword.mockResolvedValue(true);
+
+    await expectErrorCode(service.login(user.email, 'correct'), 'INVALID_CREDENTIALS');
+
+    expect(crypto.verifyPassword).toHaveBeenCalled();
+    expect(users.recordFailedLogin).toHaveBeenCalledWith(user.id, 5, 900);
+    expect(users.recordSuccessfulLogin).not.toHaveBeenCalled();
+  });
+
+  it('authenticates and resets counters once the lock has expired', async () => {
+    users.findForAuthentication.mockResolvedValue({
+      ...user,
+      failedLoginCount: 5,
+      lockedUntil: new Date(Date.now() - 1_000),
     });
     crypto.verifyPassword.mockResolvedValue(true);
 
@@ -514,6 +624,7 @@ describe(AuthService.name, () => {
       expect.objectContaining({ accessToken: 'access-token' }),
     );
 
+    expect(users.recordFailedLogin).not.toHaveBeenCalled();
     expect(users.recordSuccessfulLogin).toHaveBeenCalledWith(user.id);
   });
 
@@ -599,5 +710,291 @@ describe(AuthService.name, () => {
 
     repository.findSessionForUpdate.mockResolvedValue(null);
     await expectErrorCode(service.revokeOwnedSession(user.id, session.id), 'SESSION_NOT_FOUND');
+  });
+});
+
+describe('AuthService pending-registration takeover resistance', () => {
+  interface StoredAttempt {
+    userId: string;
+    registrationTokenHash: string;
+    fullName: string;
+    passwordHash: string;
+    codeHash: string;
+    attempts: number;
+    expiresAt: Date;
+    consumedAt: Date | null;
+    sequence: number;
+  }
+  interface IssueInput {
+    userId: string;
+    registrationTokenHash: string;
+    fullName: string;
+    passwordHash: string;
+    codeHash: string;
+    expiresAt: Date;
+  }
+  interface PendingInput {
+    fullName: string;
+    email: string;
+    normalizedEmail: string;
+    passwordHash: string;
+  }
+
+  const accountId = '0b0c6f4e-2a43-4a5e-9d4e-6f2f0f8c1a11';
+  let attempts: StoredAttempt[];
+  let account: UserWithRoles | null;
+  let sentCodes: string[];
+  let tokenSequence: number;
+  let codeSequence: number;
+  let service: AuthService;
+
+  const latest = (rows: StoredAttempt[]): StoredAttempt | null =>
+    rows.reduce<StoredAttempt | null>(
+      (current, row) => (current === null || row.sequence > current.sequence ? row : current),
+      null,
+    );
+  const repository = {
+    issueEmailVerificationCode: jest.fn((_manager: unknown, input: IssueInput) => {
+      for (const row of attempts) {
+        if (row.registrationTokenHash === input.registrationTokenHash && !row.consumedAt) {
+          row.consumedAt = new Date();
+        }
+      }
+      attempts.push({ ...input, attempts: 0, consumedAt: null, sequence: attempts.length });
+      return Promise.resolve();
+    }),
+    findEmailVerificationCodeForUpdate: jest.fn((_manager: unknown, tokenHash: string) =>
+      Promise.resolve(
+        latest(
+          attempts.filter((row) => row.registrationTokenHash === tokenHash && !row.consumedAt),
+        ),
+      ),
+    ),
+    findLatestEmailVerificationCodeForUpdate: jest.fn((_manager: unknown, tokenHash: string) =>
+      Promise.resolve(latest(attempts.filter((row) => row.registrationTokenHash === tokenHash))),
+    ),
+    saveEmailVerificationCode: jest.fn(() => Promise.resolve()),
+    consumeEmailVerificationCodesForUser: jest.fn((_manager: unknown, userId: string) => {
+      for (const row of attempts) {
+        if (row.userId === userId && !row.consumedAt) row.consumedAt = new Date();
+      }
+      return Promise.resolve();
+    }),
+  };
+  const users = {
+    findOrCreatePendingUser: jest.fn((input: PendingInput) => {
+      if (account && account.status !== 'pending_verification') {
+        return Promise.reject(new AppException('EMAIL_ALREADY_REGISTERED'));
+      }
+      account ??= {
+        id: accountId,
+        fullName: input.fullName,
+        email: input.email,
+        normalizedEmail: input.normalizedEmail,
+        passwordHash: input.passwordHash,
+        status: 'pending_verification',
+        emailVerifiedAt: null,
+        emailTwoStepEnabled: false,
+        authVersion: 1,
+        failedLoginCount: 0,
+        lockedUntil: null,
+        createdAt: new Date('2026-12-01T10:00:00.000Z'),
+        updatedAt: new Date('2026-12-01T10:00:00.000Z'),
+        roles: [],
+      };
+      return Promise.resolve({ ...account });
+    }),
+    findByIdForAuthentication: jest.fn((id: string) =>
+      Promise.resolve(account?.id === id ? { ...account } : null),
+    ),
+    completePendingRegistration: jest.fn(
+      (userId: string, credentials: { fullName: string; passwordHash: string }) => {
+        if (account?.id !== userId || account.status !== 'pending_verification') {
+          return Promise.resolve(false);
+        }
+        account = {
+          ...account,
+          ...credentials,
+          status: 'active',
+          emailVerifiedAt: new Date(),
+          authVersion: account.authVersion + 1,
+        };
+        return Promise.resolve(true);
+      },
+    ),
+  };
+  const crypto = {
+    hashPassword: jest.fn((password: string) => Promise.resolve(`pw:${password}`)),
+    opaqueToken: jest.fn(() => {
+      tokenSequence += 1;
+      const raw = `registration-token-${String(tokenSequence)}`.padEnd(43, 'x');
+      return { raw, hash: `sha:${raw}` };
+    }),
+    hashToken: jest.fn((raw: string) => `sha:${raw}`),
+    numericCode: jest.fn(() => {
+      codeSequence += 1;
+      return String(codeSequence).repeat(6);
+    }),
+    hashSecret: jest.fn((code: string) => Promise.resolve(`secret:${code}`)),
+    verifySecret: jest.fn((hash: string, code: string) =>
+      Promise.resolve(hash === `secret:${code}`),
+    ),
+  };
+  const mail = {
+    sendEmailVerification: jest.fn((message: { code: string }) => {
+      sentCodes.push(message.code);
+      return Promise.resolve();
+    }),
+  };
+
+  async function expectErrorCode(promise: Promise<unknown>, code: string): Promise<void> {
+    await expect(promise).rejects.toMatchObject({ response: expect.objectContaining({ code }) });
+  }
+
+  function currentAccount(): UserWithRoles {
+    if (!account) throw new Error('Expected a stored account');
+    return account;
+  }
+
+  beforeEach(async () => {
+    attempts = [];
+    account = null;
+    sentCodes = [];
+    tokenSequence = 0;
+    codeSequence = 0;
+    jest.clearAllMocks();
+    const values: Record<string, number | string> = {
+      'auth.verificationCodeTtlSeconds': 600,
+      'auth.verificationCodeMaxAttempts': 5,
+      'auth.adminTwoStepMode': 'forced',
+    };
+    const module = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: AuthRepository, useValue: repository },
+        { provide: AuthCryptoService, useValue: crypto },
+        { provide: UsersService, useValue: users },
+        { provide: MailService, useValue: mail },
+        {
+          provide: ConfigService,
+          useValue: { getOrThrow: (key: string): number | string => values[key] ?? 1 },
+        },
+        {
+          provide: getDataSourceToken(),
+          useValue: {
+            transaction: (work: (manager: object) => Promise<unknown>): Promise<unknown> =>
+              work({}),
+          },
+        },
+      ],
+    }).compile();
+    service = module.get(AuthService);
+  });
+
+  it('rejects the code from a later re-registration on the earlier registrant attempt', async () => {
+    const victim = await service.register('Victim Owner', 'victim@example.com', 'victim-password');
+    const attacker = await service.register(
+      'Attacker',
+      ' VICTIM@example.com ',
+      'attacker-password',
+    );
+    const [victimCode, attackerCode] = sentCodes;
+    if (!victimCode || !attackerCode) throw new Error('Expected two verification emails');
+
+    expect(attacker.registrationId).toBe(victim.registrationId);
+    expect(attacker.registrationToken).not.toBe(victim.registrationToken);
+    expect(attacker).toEqual({
+      registrationId: accountId,
+      registrationToken: expect.any(String),
+      verificationExpiresIn: 600,
+      message: 'Registration accepted; enter the code sent to your email',
+    });
+    expect(currentAccount().passwordHash).toBe('pw:victim-password');
+
+    await expectErrorCode(
+      service.verifyEmail(victim.registrationId, victim.registrationToken, attackerCode),
+      'INVALID_OR_EXPIRED_VERIFICATION_CODE',
+    );
+    expect(currentAccount().status).toBe('pending_verification');
+
+    await expect(
+      service.verifyEmail(victim.registrationId, victim.registrationToken, victimCode),
+    ).resolves.toEqual({ message: 'Email address verified' });
+    expect(currentAccount()).toMatchObject({
+      status: 'active',
+      fullName: 'Victim Owner',
+      passwordHash: 'pw:victim-password',
+    });
+
+    await expectErrorCode(
+      service.verifyEmail(attacker.registrationId, attacker.registrationToken, attackerCode),
+      'INVALID_OR_EXPIRED_VERIFICATION_CODE',
+    );
+    expect(currentAccount().passwordHash).toBe('pw:victim-password');
+  });
+
+  it('activates only the credentials submitted with the confirmed attempt', async () => {
+    const squatter = await service.register('Squatter', 'owner@example.com', 'squatter-password');
+    const owner = await service.register('Real Owner', 'owner@example.com', 'owner-password');
+    const ownerCode = sentCodes[1];
+    if (!ownerCode) throw new Error('Expected the owner verification email');
+
+    expect(currentAccount().passwordHash).toBe('pw:squatter-password');
+    await service.verifyEmail(owner.registrationId, owner.registrationToken, ownerCode);
+
+    expect(currentAccount()).toMatchObject({
+      status: 'active',
+      fullName: 'Real Owner',
+      passwordHash: 'pw:owner-password',
+    });
+    expect(users.completePendingRegistration).toHaveBeenCalledWith(
+      accountId,
+      { fullName: 'Real Owner', passwordHash: 'pw:owner-password' },
+      expect.anything(),
+    );
+    await expectErrorCode(
+      service.verifyEmail(squatter.registrationId, squatter.registrationToken, ownerCode),
+      'INVALID_OR_EXPIRED_VERIFICATION_CODE',
+    );
+  });
+
+  it('resends only for the holder of the registration token', async () => {
+    const victim = await service.register('Victim Owner', 'victim@example.com', 'victim-password');
+    const attacker = await service.register('Attacker', 'victim@example.com', 'attacker-password');
+
+    await expect(
+      service.resendVerification(victim.registrationId, 'forged-token'.padEnd(43, 'x')),
+    ).resolves.toEqual({
+      verificationExpiresIn: 600,
+      message: 'If the registration is eligible, a verification code will be sent',
+    });
+    expect(sentCodes).toHaveLength(2);
+
+    await service.resendVerification(victim.registrationId, victim.registrationToken);
+    const [firstVictimCode, , resentVictimCode] = sentCodes;
+    if (!firstVictimCode || !resentVictimCode) throw new Error('Expected a resent code');
+
+    await expectErrorCode(
+      service.verifyEmail(victim.registrationId, victim.registrationToken, firstVictimCode),
+      'INVALID_OR_EXPIRED_VERIFICATION_CODE',
+    );
+    await expectErrorCode(
+      service.verifyEmail(attacker.registrationId, attacker.registrationToken, resentVictimCode),
+      'INVALID_OR_EXPIRED_VERIFICATION_CODE',
+    );
+    await service.verifyEmail(victim.registrationId, victim.registrationToken, resentVictimCode);
+    expect(currentAccount().passwordHash).toBe('pw:victim-password');
+  });
+
+  it('rejects a registration token presented with another account identifier', async () => {
+    const victim = await service.register('Victim Owner', 'victim@example.com', 'victim-password');
+    const code = sentCodes[0];
+    if (!code) throw new Error('Expected a verification email');
+
+    await expectErrorCode(
+      service.verifyEmail('5d2b3c1a-8e4f-4b6a-9c7d-1e2f3a4b5c6d', victim.registrationToken, code),
+      'INVALID_OR_EXPIRED_VERIFICATION_CODE',
+    );
+    expect(currentAccount().status).toBe('pending_verification');
   });
 });

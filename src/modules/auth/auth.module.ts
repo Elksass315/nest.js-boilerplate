@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
+import { AuthorizationModule, PermissionsGuard } from '@/modules/authorization';
 import { UsersModule } from '@/modules/users';
 import { MailModule } from '@/modules/mail';
 
@@ -28,6 +29,7 @@ import { SessionsController } from './sessions.controller';
       AuthTwoStepChallengeEntity,
       AuthRecoveryCodeEntity,
     ]),
+    AuthorizationModule,
     UsersModule,
     MailModule,
   ],
@@ -36,7 +38,10 @@ import { SessionsController } from './sessions.controller';
     AuthService,
     AuthRepository,
     AuthCryptoService,
+    // Order matters: Nest runs global guards in registration order. The access-token guard must
+    // hydrate request.user before the default-deny PermissionsGuard evaluates the route policy.
     { provide: APP_GUARD, useClass: AccessTokenGuard },
+    { provide: APP_GUARD, useClass: PermissionsGuard },
   ],
   exports: [AuthService],
 })

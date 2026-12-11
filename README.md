@@ -52,7 +52,9 @@ On macOS/Linux, use `cp .env.example .env`. The API listens on `http://localhost
 Useful commands:
 
 ```bash
-pnpm validate
+pnpm check:fast        # while iterating: changed files only
+pnpm validate:change   # once before commit or handoff
+pnpm validate          # full gate before a broad, security, or dependency PR
 pnpm readiness:check
 pnpm test:e2e
 pnpm docker:logs

@@ -76,13 +76,11 @@ export class UserAvatarsService implements UserProfileEnricher {
       sanitized.bytes,
       sanitized.mimeType,
     );
-    try {
-      const idempotent = await this.claim(userId, fileId, prepared);
-      if (idempotent) await this.files.discardPrepared(prepared);
-    } catch (error: unknown) {
-      await this.files.discardPrepared(prepared);
-      throw error;
-    }
+    // Never delete the prepared object here. `ready/<fileId>` is shared by every request for this
+    // file, and once any claim commits it is the live avatar's bytes, so a duplicate, retried, or
+    // failed request cannot know whether it is safe to remove. An unclaimed object is reclaimed
+    // when the upload expires (FilesService.deletePhysicalFile removes `ready/<fileId>`).
+    await this.claim(userId, fileId, prepared);
     return this.users.getSelf(userId);
   }
 
@@ -122,10 +120,10 @@ export class UserAvatarsService implements UserProfileEnricher {
     return this.repository.remove(manager, userId);
   }
 
-  private claim(userId: string, fileId: string, prepared: PreparedFileContent): Promise<boolean> {
+  private claim(userId: string, fileId: string, prepared: PreparedFileContent): Promise<void> {
     return this.dataSource.transaction(async (manager) => {
       const replacedFileId = await this.findFileId(manager, userId);
-      if (replacedFileId === fileId) return true;
+      if (replacedFileId === fileId) return;
       await this.files.claimPrepared({
         manager,
         prepared,
@@ -148,7 +146,6 @@ export class UserAvatarsService implements UserProfileEnricher {
         this.requestContext.getCorrelationId() ?? 'unavailable',
         manager,
       );
-      return false;
     });
   }
 }

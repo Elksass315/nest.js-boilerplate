@@ -3,7 +3,7 @@
 ## Purpose and scope
 
 `auth` owns registration orchestration, email-verification codes and password-reset tokens, credential
-checks, failure suppression, JWT access tokens, rotating refresh tokens, user-owned sessions, email
+checks, temporary login lock, JWT access tokens, rotating refresh tokens, user-owned sessions, email
 two-step challenges, and recovery codes. It does not own user persistence, RBAC definitions, SMTP
 delivery, social login, or trusted devices.
 
@@ -19,15 +19,23 @@ crypto provider or password hash through HTTP.
 
 The global access-token guard treats a missing bearer header as anonymous so public endpoints remain
 available. When a bearer header exists it verifies signature, issuer, audience, expiry, session,
-user status, and `authVersion`, then builds permissions from current persisted roles. Protected
-controllers still use `RequireAuthenticated` or `RequirePermissions`; anonymous access is rejected
-by `PermissionsGuard`.
+user status, and `authVersion`, then builds permissions from current persisted roles. `AuthModule`
+registers the global default-deny `PermissionsGuard` immediately after the access-token guard; the
+order is load-bearing. Every route must declare `Public`, `RequireAuthenticated`, or
+`RequirePermissions`: anonymous access to a protected route is `401 UNAUTHORIZED`, and a route with
+no declared policy is `403 FORBIDDEN` for every caller. See the
+[authorization module](authorization.md#default-deny-route-policy).
+
+`Public` auth routes: `register`, `verification/resend`, `verification/confirm`, `login`,
+`login/two-step`, `refresh`, `forgot-password`, and `reset-password`. Every other auth route
+(`change-password`, all `two-step/*` routes, `logout`) and every `/sessions` route requires
+authentication.
 
 ## API contracts
 
 All routes use explicit URI version `v1`. Registration returns the account UUID as a public
-`registrationId` plus code expiry. Resend and recovery responses never expose raw secrets or reveal
-whether an eligible account exists.
+`registrationId`, an opaque per-attempt `registrationToken`, and code expiry. Resend and recovery
+responses never expose raw secrets or reveal whether an eligible account exists.
 
 | Method | Route                                              | Success | Principal errors                                                            |
 | ------ | -------------------------------------------------- | ------- | --------------------------------------------------------------------------- |
@@ -60,18 +68,35 @@ missing metadata is returned as `null`.
 Stable error examples in the auth and session controllers are generated through the shared
 `swaggerErrorContent` helper, which reads status and fallback messages from the central error catalog.
 
-`POST /auth/register` creates a pending user or revises the name/password of an existing pending
-user with the same normalized email. It invalidates earlier codes and commits the user, six-digit
-verification code, delivery metadata, and `mail.send` outbox record in one transaction. The API
-returns `{ registrationId, verificationExpiresIn, message }` after that durable commit; delivery
-may complete asynchronously. Active and suspended duplicates
-remain `EMAIL_ALREADY_REGISTERED`; a different email creates a separate pending registration.
-Resend accepts `{ registrationId }`; confirmation accepts `{ registrationId, code }`.
+`POST /auth/register` starts one registration attempt. It creates the pending user when the
+normalized email is new, or reuses an existing pending user without changing its stored name or
+password. The submitted name and Argon2id password hash are stored on the attempt, never on the
+account, together with the SHA-256 hash of a fresh 32-byte `registrationToken`. The attempt, its
+six-digit verification code, delivery metadata, and `mail.send` outbox record commit in one
+transaction. The API returns `{ registrationId, registrationToken, verificationExpiresIn, message }`
+after that durable commit; delivery may complete asynchronously. The response has the same shape
+for a new and an already-pending email. Active and suspended duplicates remain
+`EMAIL_ALREADY_REGISTERED`; a different email creates a separate pending registration.
+Resend accepts `{ registrationId, registrationToken }`; confirmation accepts
+`{ registrationId, registrationToken, code }`. Clients must keep `registrationToken` with the
+in-progress registration (it is a bearer secret: never log or share it) and send it back unchanged.
 
-Verification codes expire after ten minutes and allow five failed attempts. The fifth failure
-consumes the code and returns `VERIFICATION_ATTEMPTS_EXCEEDED`; invalid, expired, superseded, and
-consumed codes use `INVALID_OR_EXPIRED_VERIFICATION_CODE`. Resend uses a generic response for
-unknown or ineligible registration IDs.
+Confirmation applies only the name and password submitted with the attempt that owns both the
+token and the code, activates the account, and invalidates every other outstanding attempt for that
+account. This closes pending-registration takeover: if someone re-registers a pending email with
+their own password, the victim's attempt keeps the victim's credentials; the code mailed for the
+other attempt does not verify against the victim's token, and the other caller never receives the
+victim's token or code. A user who lost the first email simply registers again (a new attempt) or
+resends with their token. Attempts are independent, so a later registration does not invalidate an
+earlier attempt's code. Rows written before migration `1787900000000` carry no token and can never
+be confirmed; those users register again.
+
+Verification codes expire after ten minutes and allow five failed attempts per code. The fifth
+failure consumes the code and returns `VERIFICATION_ATTEMPTS_EXCEEDED`; resend issues a fresh code
+for the same attempt and supersedes only that attempt's earlier code. Invalid, expired, superseded,
+and consumed codes, a token that does not match a live attempt of `registrationId`, and an account
+that is no longer pending use `INVALID_OR_EXPIRED_VERIFICATION_CODE`. Resend uses a generic response
+for unknown or ineligible registration IDs and tokens.
 
 `POST /auth/login` returns tokens plus a nested safe user profile when neither enrollment nor role
 policy requires two-step. The
@@ -103,8 +128,12 @@ only as its SHA-256 hash and marked active, rotated, or revoked. Reuse of any no
 revokes the owning session. `auth_action_tokens` stores hashed, expiring, single-use password-reset
 tokens; issuing a replacement consumes earlier live reset tokens.
 
-`auth_email_verification_codes` stores only Argon2id code hashes, attempts, expiry, and consumption
-state. Issuing a code consumes every prior live code for the user.
+`auth_email_verification_codes` stores one row per issued code: the Argon2id code hash, attempts,
+expiry, consumption state, and the owning registration attempt (`registration_token_hash`, the
+attempt's `full_name`, and its Argon2id `password_hash`). The three attempt columns are nullable for
+expand/contract compatibility and a check constraint requires them to be all set or all null.
+Issuing a code consumes prior live codes of the same attempt only; successful confirmation consumes
+every live code of the account. Rows are removed by the existing token-retention cleanup.
 
 `auth_two_step_challenges` stores a hashed opaque challenge token, Argon2id code hash, bounded
 attempt count, purpose, expiry, and consumption time. `auth_recovery_codes` stores only Argon2id
@@ -121,16 +150,28 @@ Passwords are capped at 128 characters before Argon2id processing and use OWASP-
 parameters (`m=19456`, `t=2`, `p=1`). Access tokens use HS256 with a mandatory 32-character minimum
 secret, fixed issuer/audience, 15-minute default expiry, session ID, and auth version. They contain
 no JTI, roles, or permissions; the access guard resolves current authorization on every request.
+The resolved principal is cached in Redis per session for `AUTH_PRINCIPAL_CACHE_TTL_SECONDS`
+(default 60, `0` disables it), so a warm request costs one Redis `MGET` instead of the session, user,
+role, permission, and override queries. Revoking a session writes a per-session invalidation marker;
+status, role, permission-override, password, and two-step changes write a per-user marker. The guard
+reads both markers with the entry and ignores any entry written before, or within five seconds
+after, a marker, so revocation does not wait for the cache to expire. A Redis failure, a missing
+Redis client, or a malformed entry falls back to the database path.
 Refresh and action tokens use 32 cryptographically random bytes and are never stored raw.
 
 Email verification and two-step codes contain six cryptographically generated digits. Recovery codes contain 64 random bits,
 are formatted for manual entry, and are never returned after enrollment/regeneration completes.
 
-Unknown-email login performs dummy Argon2 verification. Five failed attempts activate a 15-minute
-failure-suppression window by default. Password verification continues during suppression, and the
-suppression state is not repeatedly written for each request. Failure suppression never changes the
-authentication result: invalid credentials return the generic
-`INVALID_CREDENTIALS`, while correct credentials authenticate and clear the suppression state. Audit
+Unknown-email login performs dummy Argon2 verification. Five failed attempts
+(`AUTH_MAX_FAILED_LOGIN_ATTEMPTS`) lock the account for 15 minutes (`AUTH_LOGIN_LOCK_SECONDS`) by
+default. While the lock is active every login is rejected with the generic `INVALID_CREDENTIALS`,
+even with the correct password, so the response never reveals that the account exists or is locked
+(`ACCOUNT_LOCKED` is not emitted). Password verification still runs so timing stays uniform. Each
+rejected attempt during the lock is audited as `auth.login.failed` with `locked: true` and
+`failureSuppressed: true`, but it neither increments the counter nor extends `lockedUntil`, so the
+lock lasts at most the configured window from the attempt that triggered it. The first login after
+the lock expires is evaluated normally: correct credentials authenticate and reset the counter; a
+wrong password starts a fresh failure window. Audit
 events receive request and correlation IDs; logs never contain passwords,
 raw tokens, or full recipient addresses. Security mail is durable once its owning transaction
 commits and is relayed asynchronously through the transactional outbox.
@@ -141,9 +182,11 @@ audits are retained.
 
 ## Test strategy and change impact
 
-Unit tests cover Argon2/JWT operations, pending registration revision, verification code expiry,
+Unit tests cover Argon2/JWT operations, pending-registration takeover resistance (a later
+re-registration's code or token cannot activate another attempt's credentials), verification code expiry,
 attempts and consumption, generic recovery, token consumption, failure suppression, enriched login, session
-limits, rotation/reuse, auth-version invalidation, ownership, guards, Swagger bearer metadata,
+limits, rotation/reuse, auth-version invalidation, ownership, guards and their global order, Swagger
+bearer metadata,
 delegation, and password revocation. Migration validation and E2E tests run against PostgreSQL and
 Redis. Rollback removes auth-owned tables only; users and RBAC remain intact.
 

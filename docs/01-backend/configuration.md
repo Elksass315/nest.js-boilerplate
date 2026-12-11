@@ -27,7 +27,9 @@ to the public API origin in staging and production, for example `https://api.exa
 to 15 minutes; absolute session lifetime defaults to 14 days. Registration verification codes
 default to 10 minutes and five attempts, reset tokens to 30 minutes, active sessions to five, and
 password lockout to five failed attempts for 15 minutes. `AUTH_VERIFICATION_CODE_TTL_SECONDS` and
-`AUTH_VERIFICATION_CODE_MAX_ATTEMPTS` are bounded independently from two-step policy.
+`AUTH_VERIFICATION_CODE_MAX_ATTEMPTS` are bounded independently from two-step policy. `AUTH_PRINCIPAL_CACHE_TTL_SECONDS`
+(0–300, default 60) bounds how long the access guard reuses a session's resolved principal from
+Redis; `0` disables the cache and restores a database lookup on every authenticated request.
 
 Two-step email codes default to five minutes and five attempts. Enrollment creates ten single-use
 recovery codes by default. `AUTH_TWO_STEP_CODE_TTL_SECONDS`, `AUTH_TWO_STEP_MAX_ATTEMPTS`, and
@@ -54,6 +56,10 @@ non-HTTPS public URLs. They require a database password of at least 16 character
 with certificate verification (`DATABASE_SSL_ENABLED=true` and `DATABASE_REJECT_UNAUTHORIZED=true`),
 and `MAIL_SMTP_REQUIRE_TLS=true`. Production file writes must use S3; local storage remains a
 development-only option.
+
+`MAIL_SMTP_SECURE=true` opens an implicit-TLS connection (typically port 465). `MAIL_SMTP_REQUIRE_TLS`
+is passed to the SMTP transport as `requireTLS`: on a plain connection (typically port 587) the worker
+then refuses to send unless STARTTLS succeeds, so codes and reset links never go out unencrypted.
 
 Invitation configuration owns the public acceptance URL, 1-168 hour token lifetime, total send
 limit, and resend cooldown. Defaults are 72 hours, five sends, and 60 seconds. Raw invitation tokens

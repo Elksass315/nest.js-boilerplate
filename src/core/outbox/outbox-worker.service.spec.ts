@@ -1,4 +1,7 @@
+import type { ConfigService } from '@nestjs/config';
 import type { Queue } from 'bullmq';
+
+import type { AppConfiguration } from '@/config/configuration.types';
 
 import { OutboxMessageEntity } from './outbox.entity';
 import type { OutboxRepository } from './outbox.repository';
@@ -7,6 +10,9 @@ import type { WorkerHeartbeatService } from '../worker/worker-heartbeat.service'
 import type { OutboxCapabilityPublisher } from './outbox-capability-publisher';
 
 describe(OutboxWorkerService.name, () => {
+  const config = {
+    getOrThrow: (key: string) => ({ 'mail.maxRetries': 5, 'mail.retryDelayMs': 30_000 })[key],
+  } as unknown as ConfigService<AppConfiguration, true>;
   const heartbeat = { start: jest.fn(), stop: jest.fn().mockResolvedValue(undefined) };
   const publisher = (queue: Queue): OutboxCapabilityPublisher => ({
     supports: (topic) => topic === 'file.delete' || topic === 'file.migration-source-delete',
@@ -42,6 +48,7 @@ describe(OutboxWorkerService.name, () => {
       queue,
       mailQueue,
       heartbeat as unknown as WorkerHeartbeatService,
+      config,
       undefined,
       publisher(fileQueue),
     );
@@ -79,6 +86,7 @@ describe(OutboxWorkerService.name, () => {
       queue,
       mailQueue,
       heartbeat as unknown as WorkerHeartbeatService,
+      config,
     );
 
     await service.publish(record);
@@ -86,7 +94,11 @@ describe(OutboxWorkerService.name, () => {
     expect(mailQueue.add).toHaveBeenCalledWith(
       'send-mail',
       record.payload,
-      expect.objectContaining({ jobId: record.id }),
+      expect.objectContaining({
+        jobId: record.id,
+        attempts: 5,
+        backoff: { type: 'exponential', delay: 30_000 },
+      }),
     );
     expect(repository.markPublished).toHaveBeenCalledWith(record.id, record.leaseToken);
   });
@@ -113,6 +125,7 @@ describe(OutboxWorkerService.name, () => {
       queue,
       mailQueue,
       heartbeat as unknown as WorkerHeartbeatService,
+      config,
       { recordOutboxAge: jest.fn(), recordOutbox: jest.fn() } as never,
       publisher(fileQueue),
     ).publish(record);
@@ -140,6 +153,7 @@ describe(OutboxWorkerService.name, () => {
       queue,
       mailQueue,
       heartbeat as unknown as WorkerHeartbeatService,
+      config,
       undefined,
       publisher(fileQueue),
     ).publish(record);
@@ -170,6 +184,7 @@ describe(OutboxWorkerService.name, () => {
       queue,
       { add: jest.fn() } as unknown as Queue,
       heartbeat as unknown as WorkerHeartbeatService,
+      config,
       { recordOutboxAge: jest.fn(), recordOutbox: jest.fn() } as never,
     );
 
@@ -193,6 +208,7 @@ describe(OutboxWorkerService.name, () => {
       { add: jest.fn() } as unknown as Queue,
       { add: jest.fn() } as unknown as Queue,
       heartbeat as unknown as WorkerHeartbeatService,
+      config,
       undefined,
       publisher(fileQueue),
     );

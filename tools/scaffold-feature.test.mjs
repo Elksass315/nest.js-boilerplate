@@ -5,15 +5,19 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
+import { isolatedGitEnv, spawnIsolated } from './git-env.mjs';
+
 const script = path.resolve('tools/scaffold-feature.mjs');
 
 function run(args) {
-  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+  return spawnSync(process.execPath, [script, ...args], {
+    encoding: 'utf8',
+    env: isolatedGitEnv(),
+  });
 }
 
 function initializeWritableRepository(root) {
-  const init = spawnSync('git', ['init', '--initial-branch=feature/scaffold-fixture'], {
-    cwd: root,
+  const init = spawnIsolated('git', ['init', '--initial-branch=feature/scaffold-fixture'], root, {
     encoding: 'utf8',
   });
   assert.equal(init.status, 0, init.stderr);

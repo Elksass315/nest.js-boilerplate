@@ -73,6 +73,17 @@ const permissionContent = {
     },
   },
 };
+const userPageExample = {
+  items: [userContent['application/json'].example],
+  meta: {
+    page: 1,
+    limit: 20,
+    totalItems: 1,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  },
+};
 
 @ApiTags('users')
 @Controller({ path: 'users', version: API_VERSION })
@@ -125,7 +136,11 @@ export class UsersController {
     summary: 'List user accounts',
     description: 'Returns a bounded offset page of user accounts ordered by newest first.',
   })
-  @ApiOffsetPaginatedResponse(UserResponseDto, 'The requested user page was returned.')
+  @ApiOffsetPaginatedResponse(
+    UserResponseDto,
+    'The requested user page was returned.',
+    userPageExample,
+  )
   @ApiUnauthorizedResponse({
     description: 'No authenticated principal was provided.',
     content: errorContent('UNAUTHORIZED'),
@@ -282,7 +297,6 @@ export class UsersController {
     description: 'Returns inherited and explicit permission state.',
   })
   @ApiOkResponse({
-    type: UserPermissionsResponseDto,
     description: 'Permission overrides returned.',
     content: permissionContent,
   })
@@ -317,7 +331,6 @@ export class UsersController {
   })
   @ApiBody({ type: ReplaceUserPermissionsDto })
   @ApiOkResponse({
-    type: UserPermissionsResponseDto,
     description: 'Permission overrides replaced.',
     content: permissionContent,
   })

@@ -5,6 +5,7 @@ export { RequirePermissions } from './decorators/require-permissions.decorator';
 export { Public } from './decorators/public.decorator';
 export { CurrentPrincipal } from './decorators/current-principal.decorator';
 export { PermissionsGuard } from './guards/permissions.guard';
+export { PrincipalCacheService } from './principal-cache.service';
 export { PERMISSIONS, ROLE_KEYS } from './authorization.constants';
 export type { Permission, RoleKey } from './authorization.constants';
 export type { AuthenticatedPrincipal, RoleDefinition } from './authorization.types';

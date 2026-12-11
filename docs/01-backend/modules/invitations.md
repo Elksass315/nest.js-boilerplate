@@ -47,7 +47,7 @@ Migration `1787097600000` adds a unique token-hash lookup. Acceptance locks the 
 user and role assignment, appends the audit, marks the invitation accepted, and replaces the
 consumed hash in one transaction.
 
-Immutable seed `003-team-invitations-rbac` adds read/create/resend/revoke permissions to super-admin
+Immutable seed `1787046451000-team-invitations-rbac` adds read/create/resend/revoke permissions to super-admin
 and admin roles without changing the checksum of the already-applied base RBAC seed.
 
 ## Security and observability

@@ -2,6 +2,7 @@ import type { ExecutionContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 
 import { AppException } from '@/core/errors/app.exception';
+import { PrincipalCacheService } from '@/modules/authorization';
 import { UsersService } from '@/modules/users';
 
 import { AuthCryptoService } from '../auth-crypto.service';
@@ -12,6 +13,7 @@ describe(AccessTokenGuard.name, () => {
   const crypto = { verifyAccessToken: jest.fn() };
   const repository = { findActiveSession: jest.fn() };
   const users = { findByIdForAuthentication: jest.fn() };
+  const principals = { get: jest.fn(), set: jest.fn() };
   const request: { headers: { authorization?: string }; user?: unknown } = { headers: {} };
   const context = {
     switchToHttp: (): { getRequest: () => typeof request } => ({ getRequest: () => request }),
@@ -25,13 +27,14 @@ describe(AccessTokenGuard.name, () => {
         { provide: AuthCryptoService, useValue: crypto },
         { provide: AuthRepository, useValue: repository },
         { provide: UsersService, useValue: users },
+        { provide: PrincipalCacheService, useValue: principals },
       ],
     }).compile();
     guard = module.get(AccessTokenGuard);
   });
 
   afterEach(() => {
-    jest.clearAllMocks();
+    jest.resetAllMocks();
     request.headers = {};
     delete request.user;
   });
@@ -72,6 +75,46 @@ describe(AccessTokenGuard.name, () => {
     expect(request.user).toEqual(
       expect.objectContaining({ userId: 'user-1', permissions: ['users.read'] }),
     );
+    expect(principals.get).toHaveBeenCalledWith('session-1', 'user-1');
+    expect(principals.set).toHaveBeenCalledWith(request.user, expect.any(Number));
+  });
+
+  it('uses a cached principal that matches the token without touching the database', async () => {
+    request.headers.authorization = 'Bearer valid.token.value';
+    crypto.verifyAccessToken.mockResolvedValue({
+      userId: 'user-1',
+      sessionId: 'session-1',
+      authVersion: 2,
+    });
+    const cached = {
+      userId: 'user-1',
+      sessionId: 'session-1',
+      authVersion: 2,
+      roleKeys: ['user'],
+      permissions: ['users.read'],
+    };
+    principals.get.mockResolvedValue(cached);
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(request.user).toBe(cached);
+    expect(repository.findActiveSession).not.toHaveBeenCalled();
+    expect(users.findByIdForAuthentication).not.toHaveBeenCalled();
+    expect(principals.set).not.toHaveBeenCalled();
+  });
+
+  it('ignores a cached principal issued for another auth version', async () => {
+    request.headers.authorization = 'Bearer valid.token.value';
+    crypto.verifyAccessToken.mockResolvedValue({
+      userId: 'user-1',
+      sessionId: 'session-1',
+      authVersion: 3,
+    });
+    principals.get.mockResolvedValue({ userId: 'user-1', sessionId: 'session-1', authVersion: 2 });
+    repository.findActiveSession.mockResolvedValue(null);
+    users.findByIdForAuthentication.mockResolvedValue(null);
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(AppException);
+    expect(repository.findActiveSession).toHaveBeenCalledWith('session-1');
   });
 
   it('rejects stale auth versions and revoked sessions', async () => {
@@ -84,5 +127,6 @@ describe(AccessTokenGuard.name, () => {
     repository.findActiveSession.mockResolvedValue(null);
     users.findByIdForAuthentication.mockResolvedValue(null);
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(AppException);
+    expect(principals.set).not.toHaveBeenCalled();
   });
 });

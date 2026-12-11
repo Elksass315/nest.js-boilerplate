@@ -42,6 +42,14 @@ ENV NODE_ENV=production
 ENV PORT=3000
 WORKDIR /app
 LABEL org.opencontainers.image.migration-compatibility=$MIGRATION_COMPATIBILITY
+# CI passes the build date so this layer is rebuilt daily instead of being served from the
+# build cache with stale packages. Local builds keep the default and stay cached.
+ARG SECURITY_UPDATES_DATE=unset
+RUN echo "Debian security updates as of ${SECURITY_UPDATES_DATE}" \
+    && apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
     && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
         /usr/local/bin/pnpm /usr/local/bin/pnpx /usr/local/bin/yarn /usr/local/bin/yarnpkg

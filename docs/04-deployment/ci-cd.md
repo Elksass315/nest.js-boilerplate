@@ -5,7 +5,13 @@ Jenkins deploys an already-tested image by digest; it never builds or rsyncs sou
 
 Pull-request CI runs frozen install, formatting, lint, strict type checking, architecture/API docs
 checks, tests and coverage, dependency policies, Compose/Docker builds, secret scanning, and image
-scanning. The container job scans the application image and checks the PostgreSQL and Redis
+scanning. Type checking covers both `tsconfig.build.json` (`typecheck`) and the full
+`tsconfig.json` program with specs, e2e tests, and tools (`typecheck:all`), and the static gates
+include `readiness:check`. The local pre-push hook only checks the changed files, so the quality job
+is the mandatory home of whole-repo format and lint, both type checks, the full unit suite with
+coverage, `test:tools`, the build, and every repository policy gate. See
+[the review process](../03-dev-process/review-process.md) for where each check runs. Jest runs unit
+suites with parallel workers; e2e stays serial (`--runInBand`). The container job scans the application image and checks the PostgreSQL and Redis
 operating-system packages for fixed high and critical vulnerabilities. Integration setup applies
 migrations and immutable seeds before E2E so fixed reference data,
 including RBAC roles and permissions, matches a real deployment. Main and scheduled workflows add
@@ -46,13 +52,6 @@ E2E coverage, and image scanning in one reviewable change.
 The Redis image scan has no vulnerability exceptions. The Debian-based Redis 8.x images currently
 ship OpenSSL packages with unfixed HIGH advisories, so the baseline uses the Alpine variant, which
 scans clean. Do not add `.trivyignore` files; update the image instead.
-
-The production dependency audit (`pnpm audit --prod --audit-level high`) has one dated exception in
-`pnpm-workspace.yaml` under `auditConfig.ignoreGhsas`: `GHSA-vfj7-8cjw-p6xm` (`braces` <=3.0.3).
-It is accepted on 2026-10-05 and expires on 2026-11-05 because no patched `braces` release is
-published and the only path is `nestjs-i18n` → `chokidar@3`, which is enabled only by development
-watch mode. Remove the exception when `braces` >=3.0.4 is available or the chain is upgraded. Any
-new advisory requires its own dated, reviewed entry; never ignore the whole audit gate.
 
 `develop` deploys to development, `release/*` to staging, and `main`/SemVer tags to production after
 approval. Jenkins requires a production `BACKUP_REFERENCE` before running migrations, records it in

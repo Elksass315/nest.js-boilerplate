@@ -1,0 +1,5 @@
+#!/bin/sh
+# Optional personal hook. Runs the git-ignored .husky/local/post-rewrite when it exists; see CONTRIBUTING.md.
+script="$(dirname "$0")/local/post-rewrite"
+[ -f "$script" ] && sh "$script" "$@"
+exit 0

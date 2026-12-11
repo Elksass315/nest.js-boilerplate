@@ -38,6 +38,12 @@ type TwoStepProofResult =
   | { kind: 'invalid_code' }
   | { kind: 'invalid_recovery' }
   | { kind: 'success'; userId: string };
+interface RegistrationAttempt {
+  userId: string;
+  registrationTokenHash: string;
+  fullName: string;
+  passwordHash: string;
+}
 type VerificationProofResult =
   { kind: 'invalid' } | { kind: 'attempts_exceeded' } | { kind: 'success' };
 
@@ -95,38 +101,38 @@ export class AuthService {
     return this.repository.cleanupOperationalData(tokenBefore, sessionBefore, limit);
   }
 
+  /**
+   * Starts one registration attempt. The attempt's credentials stay on the attempt and reach the
+   * account only when its own code is confirmed together with the attempt's registration token,
+   * which is returned to this caller alone. A repeated registration for a pending email therefore
+   * cannot replace the credentials another caller is about to confirm.
+   */
   public async register(
     fullName: string,
     email: string,
     password: string,
   ): Promise<RegistrationResponseDto> {
     const normalizedEmail = this.normalizeEmail(email);
-    const passwordHash = await this.crypto.hashPassword(password);
-    let registrationId = '';
-    await this.dataSource.transaction(async (manager) => {
-      const user = await this.users.createOrUpdatePendingUser(
-        {
-          fullName: fullName.trim(),
-          email: normalizedEmail,
-          normalizedEmail,
-          passwordHash,
-        },
+    const credentials = {
+      fullName: fullName.trim(),
+      passwordHash: await this.crypto.hashPassword(password),
+    };
+    const registrationToken = this.crypto.opaqueToken();
+    const registrationId = await this.dataSource.transaction(async (manager) => {
+      const user = await this.users.findOrCreatePendingUser(
+        { ...credentials, email: normalizedEmail, normalizedEmail },
         manager,
       );
-      registrationId = user.id;
-      const code = await this.issueEmailVerificationCode(user.id, manager);
-      await this.mail.sendEmailVerification(
-        {
-          email: user.email,
-          fullName: user.fullName,
-          code,
-          expiresInSeconds: this.verificationTtl,
-        },
+      await this.sendEmailVerificationCode(
         manager,
+        { userId: user.id, registrationTokenHash: registrationToken.hash, ...credentials },
+        user.email,
       );
+      return user.id;
     });
     return {
       registrationId,
+      registrationToken: registrationToken.raw,
       verificationExpiresIn: this.verificationTtl,
       message: 'Registration accepted; enter the code sent to your email',
     };
@@ -136,19 +142,34 @@ export class AuthService {
     return this.crypto.hashPassword(password);
   }
 
-  public async resendVerification(registrationId: string): Promise<VerificationResendResponseDto> {
+  public async resendVerification(
+    registrationId: string,
+    registrationToken: string,
+  ): Promise<VerificationResendResponseDto> {
     const user = await this.users.findByIdForAuthentication(registrationId);
     if (user?.status === 'pending_verification' && !user.emailVerifiedAt) {
       await this.dataSource.transaction(async (manager) => {
-        const code = await this.issueEmailVerificationCode(user.id, manager);
-        await this.mail.sendEmailVerification(
-          {
-            email: user.email,
-            fullName: user.fullName,
-            code,
-            expiresInSeconds: this.verificationTtl,
-          },
+        const attempt = await this.repository.findLatestEmailVerificationCodeForUpdate(
           manager,
+          this.crypto.hashToken(registrationToken),
+        );
+        if (
+          attempt?.userId !== user.id ||
+          attempt.registrationTokenHash === null ||
+          attempt.fullName === null ||
+          attempt.passwordHash === null
+        ) {
+          return;
+        }
+        await this.sendEmailVerificationCode(
+          manager,
+          {
+            userId: user.id,
+            registrationTokenHash: attempt.registrationTokenHash,
+            fullName: attempt.fullName,
+            passwordHash: attempt.passwordHash,
+          },
+          user.email,
         );
       });
     }
@@ -158,13 +179,22 @@ export class AuthService {
     };
   }
 
-  public async verifyEmail(registrationId: string, code: string): Promise<MessageResponseDto> {
+  public async verifyEmail(
+    registrationId: string,
+    registrationToken: string,
+    code: string,
+  ): Promise<MessageResponseDto> {
     const result: VerificationProofResult = await this.dataSource.transaction(async (manager) => {
       const verification = await this.repository.findEmailVerificationCodeForUpdate(
         manager,
-        registrationId,
+        this.crypto.hashToken(registrationToken),
       );
-      if (!verification || verification.expiresAt <= new Date()) {
+      if (
+        verification?.userId !== registrationId ||
+        verification.fullName === null ||
+        verification.passwordHash === null ||
+        verification.expiresAt <= new Date()
+      ) {
         return { kind: 'invalid' } as const;
       }
       if (verification.attempts >= this.verificationMaxAttempts) {
@@ -181,8 +211,14 @@ export class AuthService {
           : ({ kind: 'invalid' } as const);
       }
       verification.consumedAt = new Date();
-      await this.users.verifyEmail(registrationId, manager);
       await this.repository.saveEmailVerificationCode(manager, verification);
+      const activated = await this.users.completePendingRegistration(
+        registrationId,
+        { fullName: verification.fullName, passwordHash: verification.passwordHash },
+        manager,
+      );
+      if (!activated) return { kind: 'invalid' } as const;
+      await this.repository.consumeEmailVerificationCodesForUser(manager, registrationId);
       return { kind: 'success' } as const;
     });
     if (result.kind === 'attempts_exceeded') {
@@ -194,21 +230,21 @@ export class AuthService {
     return { message: 'Email address verified' };
   }
 
-  private async issueEmailVerificationCode(
-    userId: string,
-    transactionManager: EntityManager,
-  ): Promise<string> {
+  private async sendEmailVerificationCode(
+    manager: EntityManager,
+    attempt: RegistrationAttempt,
+    email: string,
+  ): Promise<void> {
     const code = this.crypto.numericCode();
-    const codeHash = await this.crypto.hashSecret(code);
-    const issue = (manager: EntityManager): Promise<void> =>
-      this.repository.issueEmailVerificationCode(
-        manager,
-        userId,
-        codeHash,
-        new Date(Date.now() + this.verificationTtl * 1000),
-      );
-    await issue(transactionManager);
-    return code;
+    await this.repository.issueEmailVerificationCode(manager, {
+      ...attempt,
+      codeHash: await this.crypto.hashSecret(code),
+      expiresAt: new Date(Date.now() + this.verificationTtl * 1000),
+    });
+    await this.mail.sendEmailVerification(
+      { email, fullName: attempt.fullName, code, expiresInSeconds: this.verificationTtl },
+      manager,
+    );
   }
 
   public async login(
@@ -222,8 +258,9 @@ export class AuthService {
       throw new AppException('INVALID_CREDENTIALS');
     }
     const locked = user.lockedUntil !== null && user.lockedUntil > new Date();
-    if (!(await this.crypto.verifyPassword(user.passwordHash, password))) {
-      if (!locked) await this.users.recordFailedLogin(user.id, this.maxAttempts, this.lockSeconds);
+    const passwordValid = await this.crypto.verifyPassword(user.passwordHash, password);
+    if (locked || !passwordValid) {
+      await this.users.recordFailedLogin(user.id, this.maxAttempts, this.lockSeconds);
       throw new AppException('INVALID_CREDENTIALS');
     }
     this.assertLoginAllowed(user);

@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import {
   cpSync,
   existsSync,
@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 
 import { parse } from 'yaml';
 
+import { execIsolatedGit, isolatedSpawnOptions } from './git-env.mjs';
 import { initializeProject } from './init-project.mjs';
 import { loadCapabilityManifest, resolveCapabilities } from './project-capabilities.mjs';
 
@@ -57,17 +58,12 @@ export async function validateGeneratedProfile(sourceRoot, profile, options = {}
     });
     const configFile = path.join(temporaryRoot, 'initializer.json');
     writeFileSync(configFile, JSON.stringify(profileConfig(profile.requested)), 'utf8');
-    execFileSync('git', ['init', '--initial-branch=feature/generated-profile'], {
-      cwd: temporaryRoot,
-      stdio: 'ignore',
-    });
-    execFileSync('git', ['config', 'user.email', 'generator@example.test'], { cwd: temporaryRoot });
-    execFileSync('git', ['config', 'user.name', 'Capability Generator'], { cwd: temporaryRoot });
-    execFileSync('git', ['add', '.'], { cwd: temporaryRoot });
-    execFileSync('git', ['commit', '-m', 'generated profile fixture'], {
-      cwd: temporaryRoot,
-      stdio: 'ignore',
-    });
+    const git = (args, options) => execIsolatedGit(args, temporaryRoot, options);
+    git(['init', '--initial-branch=feature/generated-profile'], { stdio: 'ignore' });
+    git(['config', 'user.email', 'generator@example.test']);
+    git(['config', 'user.name', 'Capability Generator']);
+    git(['add', '.']);
+    git(['commit', '-m', 'generated profile fixture'], { stdio: 'ignore' });
     await initializeProject({
       root: temporaryRoot,
       config: configFile,
@@ -202,11 +198,11 @@ function runProfileCommands(root, offline) {
             ...args.slice(1),
           ]
         : args;
-    const result = spawnSync(command, effectiveArgs, {
-      cwd: root,
-      stdio: 'inherit',
-      shell: process.platform === 'win32',
-    });
+    const result = spawnSync(
+      command,
+      effectiveArgs,
+      isolatedSpawnOptions(root, { stdio: 'inherit', shell: process.platform === 'win32' }),
+    );
     if (result.status !== 0)
       throw new Error(`Generated profile failed: ${command} ${effectiveArgs.join(' ')}`);
   }

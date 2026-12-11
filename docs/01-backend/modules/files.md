@@ -44,12 +44,25 @@ existing upload. Global CORS passes feature-owned upload capability requests thr
 handler while continuing to answer ordinary preflight requests itself. Upload completion records
 SHA-256 before the file may be claimed.
 
+Termination (tus `DELETE`) removes the file row only after tus answers `204`, which happens only
+when the ownership/purpose/expiry hook passed and the store removed the upload bytes. tus 2.x turns
+hook and store errors into an error response instead of rejecting `handle()`, so a rejected or
+failed termination (`403 FILE_OWNERSHIP_MISMATCH`, `404 FILE_NOT_FOUND`, `410`, `503`) leaves the
+row intact. Files in `ready` or `deleting` status cannot be terminated through tus and return
+`409 RESOURCE_CONFLICT`: a claimed file belongs to its consumer's association and must be removed
+through that feature's audited path (for avatars, `DELETE /api/v1/users/me/avatar`), which
+schedules correlated byte cleanup. Unclaimed `uploading`, `uploaded`, and `failed` uploads can still
+be cancelled by their owner.
+
 The public service also exposes bounded owned-upload reads, processed-byte staging, transactional
 claim/deletion operations, and batched public descriptors. Consumers never receive a provider
 instance. Processed content is written to a deterministic server-generated `ready/<file-id>` key
 before a transaction. This lets expired-upload cleanup recover a processed object left behind by
 an interruption before the database claim. The key remains immutable after a successful claim
-locks and switches the file row. The previous raw provider/key remains in pending-cleanup fields so
+locks and switches the file row. Because every request for one file shares that key, a consumer
+never deletes a prepared object itself (there is no discard operation): a duplicate, retried, or
+failed claim could otherwise remove the bytes a committed claim already references. An unclaimed
+object is removed by expired-upload cleanup. The previous raw provider/key remains in pending-cleanup fields so
 the worker can remove it after commit and recover a failed enqueue through the sweeper.
 
 ## Data and migrations
@@ -84,7 +97,8 @@ The file worker registers the `files` BullMQ queue in its consumer module, then 
 `file.delete` and `file.migration-source-delete` requests from the
 transactional outbox relay. File state transitions and their cleanup messages are committed in the
 same PostgreSQL transaction; the outbox UUID becomes the BullMQ job ID, so relay retries are
-idempotent. The worker uses bounded retries, idempotent physical deletion, a 15-minute sweeper,
+idempotent. The outbox relay adds cleanup jobs with `attempts = FILES_MAX_RETRIES` (total executions, default 5)
+and exponential backoff from `FILES_RETRY_DELAY_MS` (default 30000). The worker uses idempotent physical deletion, a 15-minute sweeper,
 and a PostgreSQL advisory lock. Logs contain file IDs, providers, safe error types, request IDs, and
 correlation IDs—never filenames, paths, object bodies, tokens, or personal data.
 

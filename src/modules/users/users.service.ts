@@ -8,7 +8,11 @@ import { buildOffsetPage, type OffsetPage } from '@/common/pagination';
 import type { AdminTwoStepMode, AppConfiguration } from '@/config/configuration.types';
 import { AppException } from '@/core/errors/app.exception';
 import { RequestContextService } from '@/core/request-context/request-context.service';
-import { AuthorizationService, type RoleDefinition } from '@/modules/authorization';
+import {
+  AuthorizationService,
+  PrincipalCacheService,
+  type RoleDefinition,
+} from '@/modules/authorization';
 import { MailService } from '@/modules/mail';
 import { isPlainRecord } from '@/shared/helpers/is-plain-record';
 
@@ -62,6 +66,7 @@ export class UsersService {
   public constructor(
     private readonly repository: UsersRepository,
     private readonly authorization: AuthorizationService,
+    private readonly principals: PrincipalCacheService,
     private readonly mail: MailService,
     private readonly requestContext: RequestContextService,
     @InjectDataSource() private readonly dataSource: DataSource,
@@ -153,6 +158,7 @@ export class UsersService {
         metadata: { grants, revokes },
       });
     });
+    await this.principals.invalidateUser(userId);
     return this.getPermissionOverrides(userId);
   }
 
@@ -219,6 +225,7 @@ export class UsersService {
       return updated;
     });
     if (!user) throw new AppException('USER_NOT_FOUND');
+    await this.principals.invalidateUser(user.id);
     return this.responseFor(user, await this.rolesForUser(user.id));
   }
 
@@ -261,10 +268,16 @@ export class UsersService {
       return updated;
     });
     if (!user) throw new AppException('USER_NOT_FOUND');
+    await this.principals.invalidateUser(user.id);
     return this.responseFor(user, requestedRoles);
   }
 
-  public async createOrUpdatePendingUser(
+  /**
+   * Returns the pending account for a normalized email, creating it with the first submitted
+   * credentials. A repeated registration never changes stored credentials: auth applies the
+   * credentials of whichever registration attempt is confirmed through its emailed code.
+   */
+  public async findOrCreatePendingUser(
     input: CreatePendingUserInput,
     transactionManager?: EntityManager,
   ): Promise<UserWithRoles> {
@@ -276,14 +289,11 @@ export class UsersService {
         if (existing.status !== 'pending_verification') {
           throw new AppException('EMAIL_ALREADY_REGISTERED');
         }
-        existing.fullName = input.fullName;
-        existing.email = input.email;
-        existing.passwordHash = input.passwordHash;
-        return this.repository.saveWithAudit(
+        await this.repository.appendAudit(
           manager,
-          existing,
           this.auditContext(existing.id, null, 'auth.registration.updated'),
         );
+        return existing;
       }
       return this.repository.createWithRole(
         manager,
@@ -371,6 +381,31 @@ export class UsersService {
     return this.toUserWithRoles(user, await this.rolesForUser(user.id));
   }
 
+  /**
+   * Activates a pending account with the credentials of the confirmed registration attempt.
+   * Returns false without writing when the account is missing or no longer pending.
+   */
+  public async completePendingRegistration(
+    userId: string,
+    credentials: Pick<CreatePendingUserInput, 'fullName' | 'passwordHash'>,
+    manager: EntityManager,
+  ): Promise<boolean> {
+    const current = await this.repository.findByIdForUpdate(manager, userId);
+    if (current?.status === 'suspended') throw new AppException('ACCOUNT_SUSPENDED');
+    if (current?.status !== 'pending_verification') return false;
+    current.fullName = credentials.fullName;
+    current.passwordHash = credentials.passwordHash;
+    current.emailVerifiedAt ??= new Date();
+    current.status = 'active';
+    current.authVersion += 1;
+    await this.repository.saveWithAudit(
+      manager,
+      current,
+      this.auditContext(userId, userId, 'auth.email.verified'),
+    );
+    return true;
+  }
+
   public async recordFailedLogin(
     userId: string,
     maximum: number,
@@ -379,17 +414,25 @@ export class UsersService {
     await this.dataSource.transaction(async (manager) => {
       const user = await this.repository.findByIdForUpdate(manager, userId);
       if (!user) return;
-      user.failedLoginCount += 1;
-      if (user.failedLoginCount >= maximum) {
-        user.lockedUntil = new Date(Date.now() + lockSeconds * 1000);
+      const now = new Date();
+      const lockActive = user.lockedUntil !== null && user.lockedUntil > now;
+      if (!lockActive) {
+        if (user.lockedUntil !== null) {
+          user.failedLoginCount = 0;
+          user.lockedUntil = null;
+        }
+        user.failedLoginCount += 1;
+        if (user.failedLoginCount >= maximum) {
+          user.lockedUntil = new Date(now.getTime() + lockSeconds * 1000);
+        }
       }
       await this.repository.saveWithAudit(
         manager,
         user,
         this.auditContext(userId, userId, 'auth.login.failed', {
           failedLoginCount: user.failedLoginCount,
-          locked: false,
-          failureSuppressed: user.lockedUntil !== null,
+          locked: user.lockedUntil !== null,
+          failureSuppressed: lockActive,
         }),
       );
     });
@@ -426,6 +469,7 @@ export class UsersService {
         this.auditContext(userId, userId, eventType),
       );
     });
+    await this.principals.invalidateUser(userId);
   }
 
   public async setEmailTwoStep(userId: string, enabled: boolean): Promise<UserWithRoles> {
@@ -444,6 +488,7 @@ export class UsersService {
         ),
       );
     });
+    await this.principals.invalidateUser(userId);
     return this.toUserWithRoles(user, await this.rolesForUser(user.id));
   }
 
