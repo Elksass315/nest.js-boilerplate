@@ -64,6 +64,15 @@ describe(MailProcessor.name, () => {
     expect(JSON.stringify(logger.error.mock.calls)).not.toContain('SMTP response contained');
   });
 
+  it('does not mark the delivery failed before the last attempt', async () => {
+    smtp.send.mockRejectedValueOnce(new Error('temporary SMTP outage'));
+    const job = { data, attemptsMade: 1, opts: { attempts: 5 }, id: 'job-1' } as Job<MailJob>;
+
+    await expect(processor.process(job)).rejects.toThrow('Mail delivery failed');
+
+    expect(repository.markFailed).not.toHaveBeenCalled();
+  });
+
   it('does not send a duplicate relay after the delivery is already sent', async () => {
     repository.markProcessing.mockResolvedValueOnce(false);
     const job = { data, attemptsMade: 1, opts: { attempts: 5 }, id: 'job-1' } as Job<MailJob>;
